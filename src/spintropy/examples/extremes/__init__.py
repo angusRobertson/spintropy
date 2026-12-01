@@ -1,0 +1,1 @@
+"""extremes - Spintropy examples subpackage."""

@@ -1,0 +1,1 @@
+"""benchmarks - Spintropy examples subpackage."""

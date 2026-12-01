@@ -1,0 +1,1 @@
+"""analytical - Spintropy examples subpackage."""

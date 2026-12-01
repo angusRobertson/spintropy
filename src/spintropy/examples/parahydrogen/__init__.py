@@ -1,0 +1,1 @@
+"""parahydrogen - Spintropy examples subpackage."""

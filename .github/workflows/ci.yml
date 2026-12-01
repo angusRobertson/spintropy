@@ -1,0 +1,119 @@
+# The checks every push must pass: layout, lint, types, the generated export
+# table, the distribution family, and a build of all seven distributions whose
+# code wheel is then installed and imported on every supported Python.
+#
+# The unit suite is not run here. It takes hours of CPU time, and the parity
+# pages at the repository root record its last full run.
+#
+# The static checks run on one pinned set of tools. ruff's layout and mypy's
+# verdicts both move between releases of ruff, mypy and numpy, so a floating
+# version would turn somebody else's release into this repository's failure.
+# The pins are the versions the checks were last run on before a push.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      # mypy follows imports into the environment, so the dependencies it reads are pinned with it.
+      - name: Install the package and the pinned tools
+        run: >
+          uv pip install --system -e .
+          ruff==0.16.10 mypy==2.4.0 pytest==8.4.1 beartype==0.22.9
+          numpy==2.3.2 scipy==1.16.1 matplotlib==3.11.2 pandas==2.3.1
+          h5py==3.16.0 scikit-image==0.26.0 jaxtyping==0.3.11
+
+      - name: ruff format
+        run: ruff format --check .
+      - name: ruff check
+        run: ruff check .
+      - name: mypy
+        run: python -m mypy
+      - name: The export table is current
+        run: python scripts/gen_exports.py check
+      - name: Check the distribution family
+        run: python scripts/check_packaging.py
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      # Refuses any wheel over PyPI's 100 MiB per-file limit.
+      - name: Build the seven distributions
+        run: python scripts/build_dists.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: code-wheel
+          path: dist/spintropy_lite-*.whl
+          if-no-files-found: error
+          retention-days: 3
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: code-wheel
+          path: dist/
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      - name: Install the code wheel
+        run: uv pip install --system dist/spintropy_lite-*.whl
+
+      # Run from an empty directory, so the import is the installed wheel's.
+      - name: Import it and resolve every export
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'EOF'
+          import spintropy
+          from spintropy import _EXPORTS
+
+          print('spintropy', spintropy.__version__)
+          for name in _EXPORTS:
+              getattr(spintropy, name)
+          print(len(_EXPORTS), 'exports resolved')
+          EOF

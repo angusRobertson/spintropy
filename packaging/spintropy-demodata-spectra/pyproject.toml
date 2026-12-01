@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "spintropy-demodata-spectra"
+version = "2.13"
+description = "Spintropy demonstration data: recorded experimental spectra"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.spinach"]
+authors = [{ name = "Angus J. Robertson", email = "angus.robertson@chem.lu.se" }]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+Homepage = "https://github.com/angusRobertson/spintropy"
+Repository = "https://github.com/angusRobertson/spintropy"
+"Upstream (MATLAB Spinach)" = "https://spindynamics.org"
+
+# WHEEL ONLY, and deliberately. These distributions reach back into the single
+# src/ tree with a relative `../../` force-include, which is what keeps the data
+# on disk once with no staging copies. That path cannot survive inside a source
+# archive, and an sdist would buy nothing here in any case: the payload is data,
+# the wheel is py3-none-any, and there is nothing to compile. scripts/build_dists.py
+# detects the relative force-include and passes --wheel for exactly these.
+[tool.hatch.build.targets.wheel]
+# Data only: no Python package of its own, so hatchling must be told not to
+# go looking for one. The accessor demodata_path() lives in spintropy-lite.
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"../../src/spintropy/demodata/expt" = "spintropy/demodata/expt"
+"../../src/spintropy/demodata/spc" = "spintropy/demodata/spc"

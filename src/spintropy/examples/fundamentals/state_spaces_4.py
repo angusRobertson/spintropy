@@ -1,0 +1,99 @@
+"""
+Trajectory analysis for a MAS simulation of isotopically labelled
+glycine powder, starting from L+ on protons.
+
+Translated from state_spaces_4.m
+
+Calculation time: minutes on a Tesla A100 GPU.
+
+MATLAB implementation author(s):
+
+    ilya.kuprov@weizmann.ac.il
+
+Python implementation author(s):
+
+    angus.robertson@chem.lu.se
+
+"""
+
+from spintropy.demodata import demodata_path
+from spintropy import (
+    basis,
+    create,
+    fpl2rho,
+    g2spinach,
+    gparse,
+    kfigure,
+    singlerot,
+    spinach_capture,
+    state,
+    trajan,
+    traject,
+)
+
+import matplotlib.pyplot as plt
+
+
+def state_spaces_4():
+    """Trajectory analysis for MAS simulation of glycine powder."""
+
+    # Spin system properties (PCM DFT calculation)
+    sys, inter = g2spinach(
+        gparse(demodata_path('gaussian', 'standard_systems', 'glycine.log')),
+        [['H', '1H'], ['C', '13C'], ['N', '15N']],
+        [31.5, 182.1, 264.5],
+        [],
+    )
+
+    # Magnet field
+    sys['magnet'] = 14.1
+
+    # Basis set
+    bas = {}
+    bas['formalism'] = 'sphten-liouv'
+    bas['approximation'] = 'none'
+    bas['longitudinal'] = [['15N', '13C']]
+
+    # Force Krylov propagation
+    sys['tols'] = {'krylov_tol': 1000}
+
+    # This needs a GPU
+    # sys['enable'] = ['gpu']
+
+    # Spinach housekeeping
+    spin_system = create(sys, inter)
+    spin_system = basis(spin_system, bas)
+
+    # Experiment setup
+    parameters = {}
+    parameters['rate'] = 2000
+    parameters['axis'] = [1, 1, 1]
+    parameters['max_rank'] = 17
+    parameters['sweep'] = 1e5
+    parameters['npoints'] = 64
+    parameters['offset'] = 15000
+    parameters['spins'] = ['13C']
+    parameters['grid'] = 'rep_2ang_200pts_sph'
+    parameters['rho0'] = state(spin_system, 'L+', '1H')
+    parameters['coil'] = state(spin_system, 'L+', '1H')
+    parameters['verbose'] = 1
+
+    # Get the trajectory
+    traj = singlerot(spin_system, traject, parameters, 'nmr')
+
+    # Average over rotor phase
+    traj = fpl2rho(traj, 2 * parameters['max_rank'] + 1)
+
+    # Trajectory analysis
+    kfigure()
+    trajan(spin_system, traj, 'correlation_order')
+    plt.gca().set_xmargin(0.0)
+    plt.ylim([1e-5, 0.05])
+    plt.gca().set_yscale('log')
+    plt.show()
+
+    spinach_capture(traj=traj)
+
+
+if __name__ == '__main__':
+    state_spaces_4()

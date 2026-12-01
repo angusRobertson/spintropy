@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+# A metapackage: it carries no files, only the four dependencies that together
+# make up the demonstration data. It exists so that "the demo data" has a
+# single name to install, and so that adding a fifth group later is a change
+# here rather than in everyone's requirements file.
+name = "spintropy-demodata"
+version = "2.13"
+description = "Spintropy demonstration data — all groups (metapackage)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.spinach"]
+authors = [{ name = "Angus J. Robertson", email = "angus.robertson@chem.lu.se" }]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+# Pinned exactly. These four are cut from one source tree at one moment and an
+# example reads across them, so a mixed set is a configuration nobody tested.
+dependencies = [
+    "spintropy-demodata-systems==2.13",
+    "spintropy-demodata-gaussian==2.13",
+    "spintropy-demodata-spectra==2.13",
+    "spintropy-demodata-trajectories==2.13",
+]
+
+[project.urls]
+Homepage = "https://github.com/angusRobertson/spintropy"
+Repository = "https://github.com/angusRobertson/spintropy"
+"Upstream (MATLAB Spinach)" = "https://spindynamics.org"
+
+[tool.hatch.build.targets.wheel]
+# Nothing to ship but the dependency list itself.
+bypass-selection = true
+
+[tool.hatch.build.targets.sdist]
+only-include = []

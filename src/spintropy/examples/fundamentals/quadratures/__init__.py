@@ -1,0 +1,1 @@
+"""quadratures - Spintropy examples subpackage."""

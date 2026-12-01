@@ -1,0 +1,93 @@
+# Publish the Spintropy distribution family to PyPI.
+#
+#   git tag v2.13 && git push origin v2.13      -> PyPI
+#   Actions -> release -> Run workflow             -> TestPyPI, as a rehearsal
+#
+# One tag publishes seven distributions: spintropy-lite (the code), the four
+# spintropy-demodata-* data wheels, and the spintropy-demodata and spintropy
+# metapackages. packaging/README.md explains the family and carries the one-time
+# setup this workflow depends on.
+#
+# Uploads use trusted publishing: GitHub vouches for this workflow run and the
+# index issues a short-lived token, so no API token is stored anywhere. Each of
+# the seven projects needs a trusted publisher registered -- on PyPI for the tag
+# route, on TestPyPI for the rehearsal -- naming this repository, this file
+# (release.yml), and the environment `pypi` or `testpypi`.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      - name: The tag names the family version
+        if: github.event_name == 'push'
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not name the family version v$version"
+            exit 1
+          fi
+
+      # --release also fails on any placeholder left in a pyproject.toml or the README it names.
+      - name: Check the distribution family
+        run: python scripts/check_packaging.py --release
+
+      # Refuses any wheel over PyPI's 100 MiB per-file limit.
+      - name: Build the seven distributions
+        run: python scripts/build_dists.py
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dists
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && 'pypi' || 'testpypi' }}
+    permissions:
+      id-token: write
+    env:
+      UV_PUBLISH_URL: ${{ github.event_name == 'push' && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
+      # Files already on the index are skipped, so a run that failed halfway
+      # can simply be re-run.
+      UV_PUBLISH_CHECK_URL: ${{ github.event_name == 'push' && 'https://pypi.org/simple/' || 'https://test.pypi.org/simple/' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dists
+          path: dist/
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: false
+
+      # In dependency order, so that nobody installing mid-upload finds a
+      # metapackage whose pinned parts are not there yet.
+      - name: spintropy-lite
+        run: uv publish --trusted-publishing always 'dist/spintropy_lite-*'
+      - name: the four data distributions
+        run: uv publish --trusted-publishing always 'dist/spintropy_demodata_*'
+      - name: the spintropy-demodata metapackage
+        run: uv publish --trusted-publishing always 'dist/spintropy_demodata-*'
+      - name: the spintropy metapackage
+        run: uv publish --trusted-publishing always 'dist/spintropy-*'

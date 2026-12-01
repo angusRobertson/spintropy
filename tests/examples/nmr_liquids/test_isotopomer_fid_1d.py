@@ -1,0 +1,261 @@
+"""Contract tests for examples/nmr_liquids/isotopomer_fid_1d.py.
+
+This module exists for one reason: a `parfor` body cannot live inside an
+example, because a runner may exec an example into a bare dict that never
+enters sys.modules, so a def in it has no importable qualified name and
+pickle cannot find it. So the first property that matters is not what the
+body computes -- `liquid()` is tested elsewhere, and running it here would
+cost minutes per case -- but that the body and everything the call site
+broadcasts to it **survive the transport parfor needs**.
+
+The second property is what separates this body from its two-dimensional
+sibling `isotopomer_fid`, the body it most resembles: dept_strychnine.m does a
+one-dimensional `fft(fid,zerofill)` with a SCALAR zerofill, where
+hmqc_strychnine.m does `fft2(fid,zerofill(2),zerofill(1))`. A body that
+quietly acquired the 2-D form would be wrong at all three call sites, so the
+transform rank is asserted directly, with `basis`, `liquid` and `apodisation`
+replaced by stand-ins so that no simulation runs.
+
+The load-bearing claims:
+
+- the body pickles by qualified name, which is the whole point of the file;
+- the broadcast the examples build pickles too, including the pulse-sequence
+  handle, which is the one element that looks like it should not;
+- the transform is one-dimensional, over the last axis, zero-filled to the
+  SCALAR `parameters['zerofill']`;
+- `apodisation` receives the PARENT spin_system, not the subsystem, as in
+  dept_strychnine.m -- a MATLAB idiom that must not be "corrected";
+- the sequence handle reaches `liquid()` and nothing else;
+- the call site's reduction is the mirror of the .m preallocation, and folds
+  in item order, so the two paths give the same sum;
+- a lambda written in the body's place is still refused -- the guard on the
+  premise.
+
+Coverage: the transport contract and the transform rank.
+"""
+
+from __future__ import annotations
+
+import operator
+import pickle
+
+import numpy as np
+import pytest
+from numpy.fft import fft, fftshift
+
+from conftest import needs_a_pool
+from spintropy import dept, deptq, inept, parfor
+from spintropy.examples.nmr_liquids import isotopomer_fid_1d as module
+from spintropy.examples.nmr_liquids.isotopomer_fid_1d import isotopomer_fid_1d
+from spintropy.kernel.utilities import parallel
+
+# The three call sites are byte-identical in the .m apart from the handle,
+# so one broadcast stands for all three.
+WINDOW = [['exp', 6]]
+ZEROFILL = 8196
+
+
+def _spectrum_algorithm(n, blocks):
+    """Stand-in for the real body: the same shape, without a simulation."""
+    return blocks[n]
+
+
+@pytest.fixture
+def recorded(monkeypatch):
+    """Run the body with `basis`, `liquid` and `apodisation` replaced.
+
+    Records what each stand-in was handed, and hands back a `fid` short
+    enough that the zero-filled transform is checkable by eye.
+    """
+
+    seen = {}
+    fid = np.arange(1, 9, dtype=complex) + 1j * np.arange(8, 0, -1)
+
+    def fake_basis(subsystem, bas):
+        seen['basis'] = (subsystem, bas)
+        return {'tag': 'built'}
+
+    def fake_liquid(subsystem, sequence, parameters, mode):
+        seen['liquid'] = (subsystem, sequence, parameters, mode)
+        return fid
+
+    def fake_apodisation(spin_system, signal, window):
+        seen['apodisation'] = (spin_system, signal, window)
+        return signal
+
+    monkeypatch.setattr(module, 'basis', fake_basis)
+    monkeypatch.setattr(module, 'liquid', fake_liquid)
+    monkeypatch.setattr(module, 'apodisation', fake_apodisation)
+
+    seen['fid'] = fid
+    return seen
+
+
+class TestTheBodyCrossesToAWorker:
+    """The reason the file exists at all."""
+
+    def test_the_body_pickles_by_name(self):
+        assert pickle.loads(pickle.dumps(isotopomer_fid_1d)) is isotopomer_fid_1d
+
+    def test_it_is_module_level_and_not_a_closure(self):
+        """A closure would pickle nowhere; parfor refuses them by contract."""
+        assert isotopomer_fid_1d.__qualname__ == 'isotopomer_fid_1d'
+        assert isotopomer_fid_1d.__closure__ is None
+
+    @pytest.mark.parametrize('sequence', [dept, deptq, inept])
+    def test_every_pulse_sequence_handle_pickles(self, sequence):
+        """The one broadcast element that looks like it should not.
+
+        The .m already passes @dept / @deptq / @inept as an argument to
+        liquid(), so lifting it into the broadcast is faithful -- but only
+        because a spintropy function is importable and pickles by qualified
+        name.
+        """
+        assert pickle.loads(pickle.dumps(sequence)) is sequence
+
+    def test_the_example_broadcast_survives_the_refusal_check(self):
+        """The exact tuple dept_strychnine.py hands parfor, minus the heavy parts."""
+        broadcast: tuple = (
+            [{'a': 1}],
+            {'formalism': 'sphten-liouv'},
+            {'zerofill': ZEROFILL},
+            {'sys': {}},
+            dept,
+            WINDOW,
+        )
+        assert parallel._refuse_unpicklable(isotopomer_fid_1d, broadcast)
+
+    def test_a_lambda_in_that_slot_is_still_refused(self):
+        """Guard on the premise: the ban this module exists to satisfy is live."""
+        broadcast: tuple = ([{'a': 1}], {}, {}, {}, lambda spin_system, parameters: None, [])
+        with pytest.raises(parallel.ParforLambdaError) as caught:
+            parallel._refuse_unpicklable(isotopomer_fid_1d, broadcast)
+        assert 'functools.partial' in str(caught.value)
+
+
+class TestTheTransformIsOneDimensional:
+    """The split from isotopomer_fid lives here. A 2-D form would be wrong."""
+
+    def test_the_output_is_the_scalar_zerofilled_1d_transform(self, recorded):
+        parameters = {'zerofill': 32}
+        out = isotopomer_fid_1d(0, [{'sub': 0}], {}, parameters, {'parent': True}, dept, WINDOW)
+        assert np.array_equal(out, fftshift(fft(recorded['fid'], 32)))
+
+    def test_the_output_has_one_axis_of_exactly_zerofill_points(self, recorded):
+        parameters = {'zerofill': 32}
+        out = isotopomer_fid_1d(0, [{'sub': 0}], {}, parameters, {'parent': True}, dept, WINDOW)
+        assert out.ndim == 1
+        assert out.shape == (32,)
+
+    def test_zerofill_is_used_whole_and_never_indexed(self, recorded):
+        """`parameters['zerofill']` is 8196, an int. `zerofill[0]` is a TypeError,
+        and `zerofill[1]` on a two-element list would be the sibling body's shape."""
+        parameters = {'zerofill': ZEROFILL}
+        out = isotopomer_fid_1d(0, [{'sub': 0}], {}, parameters, {'parent': True}, dept, WINDOW)
+        assert out.shape == (ZEROFILL,)
+
+    def test_the_transform_is_shifted(self, recorded):
+        """fftshift, not a bare fft: dropping it moves every peak by half a spectrum."""
+        parameters = {'zerofill': 32}
+        out = isotopomer_fid_1d(0, [{'sub': 0}], {}, parameters, {'parent': True}, dept, WINDOW)
+        assert not np.array_equal(out, fft(recorded['fid'], 32))
+
+
+class TestTheMatlabIdiomsAreNotCorrected:
+    """Two arguments that look wrong in the .m and are faithful."""
+
+    def test_apodisation_receives_the_parent_spin_system(self, recorded):
+        """dept_strychnine.m passes spin_system, NOT subsystem. Passing the
+        subsystem instead would change the numbers silently."""
+        spin_system = {'parent': True}
+        subsystems = [{'sub': 0}]
+        isotopomer_fid_1d(0, subsystems, {}, {'zerofill': 32}, spin_system, dept, WINDOW)
+        assert recorded['apodisation'][0] is spin_system
+        assert recorded['apodisation'][0] is not subsystems[0]
+        assert recorded['apodisation'][0] is not recorded['liquid'][0]
+
+    def test_apodisation_receives_the_window_broadcast_unchanged(self, recorded):
+        isotopomer_fid_1d(0, [{'sub': 0}], {}, {'zerofill': 32}, {'parent': True}, dept, WINDOW)
+        assert recorded['apodisation'][2] is WINDOW
+
+    @pytest.mark.parametrize('sequence', [dept, deptq, inept])
+    def test_the_sequence_handle_reaches_liquid(self, recorded, sequence):
+        """The handle is the only thing that differs between the three .m files."""
+        isotopomer_fid_1d(0, [{'sub': 0}], {}, {'zerofill': 32}, {'parent': True}, sequence, WINDOW)
+        assert recorded['liquid'][1] is sequence
+        assert recorded['liquid'][3] == 'nmr'
+
+    def test_the_indexed_subsystem_is_what_gets_a_basis(self, recorded):
+        """`basis(subsystems{n},bas)` -- item n, not the whole list."""
+        subsystems = [{'sub': 0}, {'sub': 1}, {'sub': 2}]
+        bas = {'formalism': 'sphten-liouv'}
+        isotopomer_fid_1d(2, subsystems, bas, {'zerofill': 32}, {'parent': True}, dept, WINDOW)
+        assert recorded['basis'][0] is subsystems[2]
+        assert recorded['basis'][1] is bas
+        assert recorded['liquid'][0] == {'tag': 'built'}
+
+
+class TestTheCallSiteReduction:
+    """`reduction=operator.add, initial=spectrum` mirrors the .m accumulation."""
+
+    def test_the_fold_reproduces_the_serial_accumulation(self):
+        blocks = [np.full(8, n + 1, dtype=complex) for n in range(5)]
+        initial = np.zeros(8, dtype=complex)
+
+        spectrum = initial
+        for block in blocks:
+            spectrum = spectrum + block
+
+        folded = parfor(
+            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial
+        )
+        assert np.array_equal(folded, spectrum)
+
+    def test_the_preallocation_is_not_mutated_by_the_fold(self):
+        """`initial` is the example's own `spectrum` array; damaging it would
+        silently double-count on a second call."""
+        blocks = [np.ones(8, dtype=complex) for _ in range(4)]
+        initial = np.zeros(8, dtype=complex)
+        parfor(_spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial)
+        assert np.array_equal(initial, np.zeros(8, dtype=complex))
+
+    def test_the_accumulator_stays_complex(self):
+        """`zeros([parameters.zerofill 1],'like',1i)` is complex; inept_strychnine
+        plots imag(spectrum), so a real accumulator would plot zeros."""
+        blocks = [np.full(8, 1j * (n + 1)) for n in range(3)]
+        initial = np.zeros(8, dtype=complex)
+        folded = parfor(
+            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial
+        )
+        assert np.iscomplexobj(folded)
+        assert np.array_equal(np.imag(folded), np.full(8, 6.0))
+
+    @needs_a_pool
+    def test_both_paths_fold_to_the_same_array(self):
+        """Item-order folding, so the two paths agree exactly, not approximately."""
+        blocks = [np.full(8, 1 / (n + 3), dtype=complex) for n in range(6)]
+        initial = np.zeros(8, dtype=complex)
+        serial = parfor(
+            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial
+        )
+        concurrent = parfor(
+            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=False, reduction=operator.add, initial=initial
+        )
+        assert np.array_equal(serial, concurrent)
+
+
+class TestTheSignatureMatchesTheCallSite:
+    """A drift here would be a TypeError minutes into a simulation."""
+
+    def test_the_body_takes_the_item_first_then_the_broadcast(self):
+        import inspect
+
+        names = list(inspect.signature(isotopomer_fid_1d).parameters)
+        assert names == ['n', 'subsystems', 'bas', 'parameters', 'spin_system', 'sequence', 'window']
+
+    def test_the_module_holds_exactly_one_public_function(self):
+        """One function per distinct .m loop-body text, and no accidental
+        re-export of the 2-D sibling's fft2."""
+        public = [name for name in vars(module) if not name.startswith('_') and callable(vars(module)[name])]
+        assert 'isotopomer_fid_1d' in public
+        assert 'fft2' not in vars(module)

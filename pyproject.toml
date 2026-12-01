@@ -1,0 +1,324 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+# The CODE distribution. `spintropy` itself is a metapackage over this plus the
+# demonstration data -- see packaging/README.md for the whole family and why it
+# is shaped this way. The IMPORT name is `spintropy` in every case; only the
+# distribution names differ, which is ordinary (cf. scikit-learn -> sklearn).
+#
+# This is the project at the repo root because it is the one a developer wants
+# from `uv pip install -e . --python .venv/bin/python`: the code, editable,
+# with the demonstration data already present in the checkout beside it.
+name = "spintropy-lite"
+version = "2.13"
+description = "Python spin dynamics simulation library — a translation of MATLAB Spinach (code only)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.spinach"]
+authors = [{ name = "Angus J. Robertson", email = "angus.robertson@chem.lu.se" }]
+keywords = ["NMR", "EPR", "ESR", "MRI", "DNP", "spin dynamics", "magnetic resonance", "optimal control"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    # The port uses numpy 2: np.trapezoid, pinv(rtol=), its promotion rules, and caches pickled by it.
+    # 2.0.0's np.unique gives rseq_compiler a 2-D inverse, and at 2.0.1 results differ between runs in their last bits
+    "numpy>=2.0.2",
+    # 1.15 first offers sph_harm_y, which cst_display, efg_display and hfc_display import, and 1.15.3
+    # first keeps the imaginary part in hdot's 1-D sparse branch
+    "scipy>=1.15.3",
+    # 3.10 first offers get_figure(root=), and through 3.10.6 it calls a pyparsing name that pyparsing now deprecates
+    "matplotlib>=3.10.7",
+    # 0.22.0 is built against numpy 1
+    "scikit-image>=0.23.1",
+    "py-ubjson>=0.16",
+    # 3.10.0 is built against numpy 1
+    "h5py>=3.11",
+    # 2.1.2 to 2.2.1 declare numpy<2
+    "pandas>=2.2.2",
+    # pandas 3.1's read_excel refuses anything older
+    "openpyxl>=3.1.5",
+    "threadpoolctl>=3.5",
+    # 0.2.23 and older have no Real
+    "jaxtyping>=0.2.24",
+]
+
+[project.optional-dependencies]
+# GPU acceleration (CUDA 12.x). Opt-in only:
+#   pip install -e '.[gpu]'
+# Every cupy import in src/spintropy is GPU-guarded (e.g. behind
+# `if 'gpu' in sys.enable:` / try-except), so the base install runs
+# CPU-only without these, and an environment with no CUDA toolkit resolves.
+gpu = [
+    # 13.1.0 and older declare numpy<1.29
+    "cupy-cuda12x>=13.2",
+    "nvidia-cuda-runtime-cu12",
+    "nvidia-cuda-nvrtc-cu12",
+    "nvidia-cublas-cu12",
+    "nvidia-cufft-cu12",
+    "nvidia-cusolver-cu12",
+    "nvidia-cusparse-cu12",
+    "nvidia-curand-cu12",
+    "nvidia-nvjitlink-cu12",
+]
+dev = [
+    "pytest>=8.2",
+    "pytest-cov>=4.0",
+    "ruff>=0.16",
+    "mypy>=2.0",
+    "beartype>=0.19",
+]
+
+[project.urls]
+Homepage = "https://github.com/angusRobertson/spintropy"
+Repository = "https://github.com/angusRobertson/spintropy"
+"Upstream (MATLAB Spinach)" = "https://spindynamics.org"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/spintropy"]
+# The demonstration data ships as its own distributions (packaging/README.md),
+# so the code wheel keeps `demodata/__init__.py` -- which is the accessor, and
+# is code -- and none of the directories beside it. One entry per data
+# directory rather than a `demodata/*/` glob: a new data directory should fail
+# scripts/check_packaging.py loudly rather than silently join the code wheel.
+#
+# A `force-include` table cannot do this job: hatchling refuses a
+# force-included path that `packages` already carries ("A second file is being
+# added to the wheel archive at the same path"), and `exclude` does not apply
+# to force-included paths.
+exclude = [
+    "src/spintropy/demodata/bmrb",
+    "src/spintropy/demodata/expt",
+    "src/spintropy/demodata/gaussian",
+    "src/spintropy/demodata/magres",
+    "src/spintropy/demodata/mat",
+    "src/spintropy/demodata/pdb",
+    "src/spintropy/demodata/phantoms",
+    "src/spintropy/demodata/spc",
+    "src/spintropy/demodata/spindens",
+    "src/spintropy/demodata/traj",
+    "src/spintropy/demodata/txt",
+    "src/spintropy/demodata/xml",
+    # Development artefacts that may sit inside the package tree: translation
+    # working notes kept beside the code they describe, interfaces/skills/,
+    # which is agent instructions, and scratch/. None is library payload, and
+    # none belongs in a wheel.
+    "**/AGENTLOG.md",
+    "src/spintropy/interfaces/skills",
+    "src/spintropy/scratch",
+]
+
+[tool.hatch.build.targets.sdist]
+# The sdist has to rebuild the wheel, so it carries the same tree, minus the
+# same data. Without this table it inherits nothing from the wheel target and
+# carries the whole demonstration corpus in the CODE distribution's source
+# archive.
+include = ["src/spintropy", "scripts", "tests", "pyproject.toml", "README.md", "LICENSE", "LICENSE.spinach"]
+exclude = [
+    "src/spintropy/demodata/bmrb",
+    "src/spintropy/demodata/expt",
+    "src/spintropy/demodata/gaussian",
+    "src/spintropy/demodata/magres",
+    "src/spintropy/demodata/mat",
+    "src/spintropy/demodata/pdb",
+    "src/spintropy/demodata/phantoms",
+    "src/spintropy/demodata/spc",
+    "src/spintropy/demodata/spindens",
+    "src/spintropy/demodata/traj",
+    "src/spintropy/demodata/txt",
+    "src/spintropy/demodata/xml",
+]
+
+[project.scripts]
+# wipe_cache() takes no required argument -- it calls bootstrap('hush') for its
+# defaults, which is exactly what makes it usable from a shell. A user clears
+# the cache without knowing where it is.
+spintropy-wipe-cache = "spintropy.kernel.cache.wipe_cache:wipe_cache"
+
+[tool.ruff]
+# The repo-wide wrap column. Also set in .editorconfig, and in
+# scripts/rewrite_imports.py which re-flows the flat spintropy imports.
+# Keep the three in step.
+line-length = 120
+target-version = "py311"
+# Vendored MATLAB and throwaway scratch are not ours to lint. PUBLIC/ holds
+# generated copies of the published repositories, checked when they are built.
+extend-exclude = ["Spinach-main-live", "tmp", "SCRATCH", "src/spintropy/scratch", "PUBLIC"]
+
+[tool.ruff.format]
+# THE formatter for this project. Nothing else reformats Python here, and
+# `ruff format --check .` is part of the checks before a commit, so layout is
+# never a review topic and never hand-managed.
+#
+# The port is single-quoted throughout, because that is what reads closest to
+# the .m source. Left on the default "double" the formatter would rewrite
+# thousands of string literals for no reason.
+quote-style = "single"
+indent-style = "space"
+line-ending = "auto"
+skip-magic-trailing-comma = false
+# Formats doctests and fenced code inside docstrings, so that the first
+# doctest anyone writes is formatted like the rest of the code.
+docstring-code-format = true
+docstring-code-line-length = 80
+#
+# There is NO `exclude` list. A data table transcribed column-aligned from the
+# .m source, which the formatter would explode one value per line, carries
+# `# fmt: off` / `# fmt: on`. That protects the table and leaves the rest of
+# its module formatted like everything else. src/spintropy/__init__.py is
+# generated, and scripts/gen_exports.py emits the pragma itself so the
+# generator and the formatter cannot disagree.
+#
+# Markdown is formatted too: ruff formats the Python code blocks inside .md
+# files, so a snippet in a document is laid out exactly like the module it
+# describes, and a reader never has to wonder whether a difference in a quoted
+# example is meaningful. A data table quoted in prose takes the same
+# `# fmt: off` pragma as it does in source.
+[tool.ruff.lint]
+# Deliberately narrow, because the port's job is to mirror MATLAB and a broad
+# rule set fights that. The rules left OUT, their hits on this tree, and why:
+#
+#   E402  725 hits  imports after code: the generated export stub declares
+#                   its table before its imports, and a runner must set its
+#                   environment before numpy and matplotlib load
+#   E741   42 hits  `l`, `I`, `O` -- spin-physics names that match the papers
+#   E702   27 hits  `dim=size(rho,1); rhod=diag(rho);` -- semicolon style
+#                   carried over verbatim from the .m source, on purpose
+#   E731   27 hits  lambda assignment, how MATLAB anonymous functions port
+#
+# What is left is the part that catches real defects rather than house style:
+#   E501  the 120-column limit set above
+#   E9    syntax and runtime errors
+#   F     pyflakes -- F821 undefined-name is the one that would catch a
+#         broken import, and it reports zero across the tree
+select = ["E501", "E9", "F"]
+# F722 "syntax error in forward annotation" fires on EVERY jaxtyping array-shape
+# annotation, by construction: pyflakes sees the string in
+# `Float[np.ndarray, 'n 3']` and tries to parse "n 3" as a forward reference to
+# a Python type. It is not one -- it is jaxtyping's shape DSL, and "3 3" will
+# never be valid Python. Ignoring it is jaxtyping's own documented advice.
+#
+# Its 7 hits on this tree are all such annotations, so ignoring it gives up
+# nothing. A per-file ignore would have to be added again for every file that
+# gains a shape annotation, which is a maintenance trap rather than a narrower
+# rule.
+#
+# F821 undefined-name -- the one this project actually relies on `F` for -- is
+# untouched and still reports zero across the tree.
+ignore = ["F722"]
+
+[tool.ruff.lint.per-file-ignores]
+# The cosine and sine coefficient tables transcribed column-aligned from
+# vg_pulse.m. The alignment is what lets each table be diffed against the .m
+# source a row at a time. `# fmt: off` keeps the FORMATTER from wrapping them;
+# this entry keeps the LINTER's 120-column rule from refusing their
+# 169-character rows.
+"src/spintropy/kernel/pulses/vg_pulse.py" = ["E501"]
+
+[tool.mypy]
+# The static half of the input-validation story. `_grumble` checks arguments at
+# RUNTIME, which means a caller learns it passed the wrong thing only once the
+# call is reached -- often minutes into a simulation. mypy checks the same
+# contracts before anything runs.
+#
+# NOT set: python_version. It looks like it should say "3.11" to match
+# requires-python and ruff's target-version, but mypy follows imports into the
+# environment, and under the floor's grammar it cannot parse dependencies
+# written in newer syntax ("Type statement is only supported in Python 3.12 and
+# greater"). Unset, mypy uses the running interpreter, which is what the tests
+# run on.
+mypy_path = "src"
+# tests/ mirrors src/spintropy/ and repeats basenames with no __init__.py --
+# the same collision that forces pytest into importlib mode. mypy hits it as
+# "Duplicate module named test_glucose_exsy_a" and stops after one error.
+# This maps each file to its full dotted path instead, which fixes it WITHOUT
+# adding the __init__.py files that would break pytest collection.
+explicit_package_bases = true
+# scipy, pandas, h5py and cupy ship no py.typed, so they resolve to Any.
+# numpy, matplotlib and scikit-image do ship one and are checked for real.
+ignore_missing_imports = true
+# Bodies of UNANNOTATED functions are skipped by default, which hides real
+# defects: a call with the wrong number of arguments inside an unannotated
+# helper is invisible to mypy until this is on.
+check_untyped_defs = true
+# A suppression that has stopped suppressing is worse than no suppression: it
+# marks a line as dangerous when it is not.
+warn_unused_ignores = true
+show_error_codes = true
+files = ["src/spintropy", "tests", "scripts"]
+# Deliberately narrow, for the same reason [tool.ruff.lint] is: a broad rule set
+# fights a port whose job is to mirror MATLAB. The codes left OUT, their
+# unsuppressed error counts when the set was chosen, and why:
+#
+#   operator       878  `if n_spins > 1` where n_spins is np.intp. Numpy scalars
+#                       compare with Python ints fine at runtime.
+#   call-overload   537  np.zeros/np.array/list.__setitem__ argument combinations
+#                       the numpy stubs do not enumerate. 293 in one data table.
+#   union-attr      415  sparse-or-dense operands. The code branches on
+#                       issparse(); mypy cannot follow that narrowing.
+#   assignment      273  a name bound to sparse in one branch and dense in
+#                       another -- idiomatic throughout this port.
+#   arg-type        220  mostly scipy, which ships no py.typed, so both sides of
+#                       the comparison are Any-adjacent guesses.
+#   index            90  the same sparse/dense polymorphism, at [] rather than .
+#   attr-defined     82  NOT noise, and the reason it is out is cost, not merit:
+#                       it is dominated by `"None" has no attribute "conj"` from
+#                       the MATLAB optional-argument idiom, where a parameter
+#                       defaults to None and is filled in by a branch mypy
+#                       cannot track. Each one needs real narrowing, not a
+#                       suppression.
+#   return-value     80  Polyadic/TtClass operator overloads returning a union
+#                       wider than the annotation.
+#
+# Everything else stays ON, including codes that do not appear today, so a new
+# one starts failing the moment it appears rather than joining a backlog.
+disable_error_code = [
+    "operator",
+    "call-overload",
+    "union-attr",
+    "assignment",
+    "arg-type",
+    "index",
+    "attr-defined",
+    "return-value",
+]
+
+[[tool.mypy.overrides]]
+# The example scripts are verified by EXECUTION -- that is the whole point
+# of the corpus, and it is a stronger oracle than any annotation. Checking their
+# bodies statically costs 8993 errors, overwhelmingly the spin_system
+# dict-of-lists idiom, against which the corpus already runs each file end to
+# end and diffs the output against MATLAB. Their signatures and imports are
+# still checked, which is what catches an example left behind by a rename.
+module = "spintropy.examples.*"
+check_untyped_defs = false
+
+[tool.pytest.ini_options]
+# Two suites with different jobs. `tests/` holds tests OF a
+# Python contract, written by us. `src/spintropy/tests/` holds tests of the
+# PHYSICS, translated from upstream's tests/*.m, whose reference answers are
+# analytic rather than another implementation's output -- so it is an oracle
+# that neither pytest nor the example corpus can supply, and it ships
+# inside the wheel because it is part of what Spintropy is.
+testpaths = ["tests", "src/spintropy/tests"]
+# tests/ mirrors src/spintropy/ one-for-one, and that tree repeats basenames
+# -- overloads/cell/mtimes.py, overloads/opium/mtimes.py and so on. Under the
+# default 'prepend' import mode two test modules with the same basename and no
+# __init__.py collide at collection time, so the mirror is only importable in
+# 'importlib' mode. The second test tree has a kernel/ subdirectory of its
+# own, so the reason applies to both: there must be no __init__.py under
+# EITHER tree.
+addopts = "--import-mode=importlib"
+consider_namespace_packages = true
+markers = [
+    "stub: an unwritten mirror slot, skipped; run `-m 'not stub'` to hide",
+    "physics: an analytic oracle ported from upstream's tests/",
+]

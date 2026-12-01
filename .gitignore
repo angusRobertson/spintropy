@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+*.so
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+wheels/
+
+# Scratch space. scripts/build_dists.py points TMPDIR and the uv cache here.
+tmp/
+
+# Test and type-checker caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Generated cache records. Two are SHIPPED by upstream, precomputed, and are
+# tracked deliberately. Every other .npz under kernel/cache/ is a runtime artefact.
+src/spintropy/kernel/cache/*.npz
+!src/spintropy/kernel/cache/st_product_table_2.npz
+!src/spintropy/kernel/cache/bos_product_table_2.npz

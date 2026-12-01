@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+# `pip install spintropy` -- the name a user reaches for first, and it gets
+# them everything: the library and every data group.
+#
+# It is a metapackage carrying no files. The alternative, shipping this as a
+# second full wheel beside spintropy-lite, would mean two distributions both
+# owning spintropy/__init__.py: install both and pip silently leaves whichever
+# landed last, with no error and no way to tell. A metapackage cannot collide
+# with anything.
+name = "spintropy"
+version = "2.13"
+description = "Python spin dynamics simulation library — a translation of MATLAB Spinach"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "LICENSE.spinach"]
+authors = [{ name = "Angus J. Robertson", email = "angus.robertson@chem.lu.se" }]
+keywords = ["NMR", "EPR", "ESR", "MRI", "DNP", "spin dynamics", "magnetic resonance", "optimal control"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "spintropy-lite==2.13",
+    "spintropy-demodata==2.13",
+]
+
+[project.optional-dependencies]
+# Forwarded so that `spintropy[gpu]` means what a reader expects it to. Without
+# these, the extras would be reachable only as `spintropy-lite[gpu]`, which is
+# the distribution name a user of this one never has to know.
+gpu = ["spintropy-lite[gpu]==2.13"]
+dev = ["spintropy-lite[dev]==2.13"]
+
+[project.urls]
+Homepage = "https://github.com/angusRobertson/spintropy"
+Repository = "https://github.com/angusRobertson/spintropy"
+"Upstream (MATLAB Spinach)" = "https://spindynamics.org"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.sdist]
+only-include = []

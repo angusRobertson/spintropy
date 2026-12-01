@@ -1,0 +1,30 @@
+# Repo-wide editor defaults. The wrap column is 120 and is set in three
+# places that must stay in step:
+#
+#   .editorconfig                 <- here, for the IDE
+#   pyproject.toml [tool.ruff]    line-length = 120
+#   scripts/rewrite_imports.py    WIDTH = 120, re-flows the flat imports
+#
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 120
+
+[*.{md,tsv,txt}]
+# TSV inventories and captured run ledgers are machine-written
+# and must not be reflowed or stripped.
+trim_trailing_whitespace = false
+max_line_length = off
+
+[*.m]
+# Vendored MATLAB source -- never edited, never reformatted.
+trim_trailing_whitespace = false
+max_line_length = off

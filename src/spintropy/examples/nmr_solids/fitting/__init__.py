@@ -1,0 +1,1 @@
+"""fitting - Spintropy examples subpackage."""

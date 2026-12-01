@@ -1,0 +1,1 @@
+"""nqr - Spintropy examples subpackage."""
