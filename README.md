@@ -16,7 +16,7 @@ pip install 'spintropy[gpu]'   # ... plus cupy and the CUDA 12 runtime wheels
 trajectories — read by 182 of the examples, by tests and by two
 `spintropy.etc` helpers that build ready-made molecules and phantoms. It is
 split across four distributions because no file on PyPI may exceed 100 MiB; see
-[`packaging/README.md`](packaging/README.md).
+[`packaging/README.md`](https://github.com/angusRobertson/spintropy/blob/main/packaging/README.md).
 
 Ask for a data file from a distribution that is not installed and you are told
 which distribution ships it, not given a `FileNotFoundError` from somewhere
@@ -138,24 +138,25 @@ at its mirrored path, and an inventory check fails if one does not.
 question, measured by running both implementations across the example corpus
 and comparing declared outputs in graded bands. A manuscript is in preparation that demonstrates parity between the two codebases.
 
-The current state of the port is published beside this file, automatically generated from the validation
-tables as part of GitHub push 'preflight' checks rather than hand edited:
+The current state of the port is published beside this file. These pages are
+generated automatically from the validation tables each time the repository is
+prepared for a push, and are never edited by hand:
 
-- [`EXPERIMENTS_PARITY.md`](EXPERIMENTS_PARITY.md) — every example: whether it
+- [`EXPERIMENTS_PARITY.md`](https://github.com/angusRobertson/spintropy/blob/main/EXPERIMENTS_PARITY.md) — every example: whether it
   has run in each language, and how closely the outputs agree where both have
   been compared
-- [`PHYSICS_PARITY.md`](PHYSICS_PARITY.md) — MATLAB Spinach's own test suite,
+- [`PHYSICS_PARITY.md`](https://github.com/angusRobertson/spintropy/blob/main/PHYSICS_PARITY.md) — MATLAB Spinach's own test suite,
   translated and run side by side with the originals
-- [`TEST_SUITE.md`](TEST_SUITE.md) — the Python unit tests, by subpackage
+- [`TEST_SUITE.md`](https://github.com/angusRobertson/spintropy/blob/main/TEST_SUITE.md) — the Python unit tests, by subpackage
 
 ## Licence
 
-Spintropy is distributed under an MIT license — see [`LICENSE`](LICENSE).
+Spintropy is distributed under an MIT license — see [`LICENSE`](https://github.com/angusRobertson/spintropy/blob/main/LICENSE).
 
 Spintropy is a translation of Spinach, which is also MIT-licensed,
 Copyright (c) 2005-2025 Ilya Kuprov. That licence permits relicensing and
 requires its notice to travel with the code; it is retained in full in
-[`LICENSE.spinach`](LICENSE.spinach), together with attribution, the citation
+[`LICENSE.spinach`](https://github.com/angusRobertson/spintropy/blob/main/LICENSE.spinach), together with attribution, the citation
 for the Spinach paper, and the third-party notices covering demonstration data
 that carries its own terms.
 
