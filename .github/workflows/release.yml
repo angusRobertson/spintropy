@@ -12,7 +12,10 @@
 # index issues a short-lived token, so no API token is stored anywhere. Each of
 # the seven projects needs a trusted publisher registered -- on PyPI for the tag
 # route, on TestPyPI for the rehearsal -- naming this repository, this file
-# (release.yml), and the environment `pypi` or `testpypi`.
+# (release.yml), and an environment of that project's own: `pypi-<project>` or
+# `testpypi-<project>`. The index accepts one pending publisher per repository,
+# workflow and environment, so seven projects that do not exist yet cannot share
+# one environment.
 
 name: release
 
@@ -61,10 +64,31 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # One job per distribution, one at a time and in the order listed, which is
+  # dependency order: nobody installing mid-upload finds a metapackage whose
+  # pinned parts are not there yet.
   publish:
     needs: build
     runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'push' && 'pypi' || 'testpypi' }}
+    strategy:
+      max-parallel: 1
+      matrix:
+        include:
+          - project: spintropy-lite
+            files: 'dist/spintropy_lite-*'
+          - project: spintropy-demodata-systems
+            files: 'dist/spintropy_demodata_systems-*'
+          - project: spintropy-demodata-gaussian
+            files: 'dist/spintropy_demodata_gaussian-*'
+          - project: spintropy-demodata-spectra
+            files: 'dist/spintropy_demodata_spectra-*'
+          - project: spintropy-demodata-trajectories
+            files: 'dist/spintropy_demodata_trajectories-*'
+          - project: spintropy-demodata
+            files: 'dist/spintropy_demodata-*'
+          - project: spintropy
+            files: 'dist/spintropy-*'
+    environment: ${{ github.event_name == 'push' && 'pypi' || 'testpypi' }}-${{ matrix.project }}
     permissions:
       id-token: write
     env:
@@ -81,13 +105,5 @@ jobs:
         with:
           enable-cache: false
 
-      # In dependency order, so that nobody installing mid-upload finds a
-      # metapackage whose pinned parts are not there yet.
-      - name: spintropy-lite
-        run: uv publish --trusted-publishing always 'dist/spintropy_lite-*'
-      - name: the four data distributions
-        run: uv publish --trusted-publishing always 'dist/spintropy_demodata_*'
-      - name: the spintropy-demodata metapackage
-        run: uv publish --trusted-publishing always 'dist/spintropy_demodata-*'
-      - name: the spintropy metapackage
-        run: uv publish --trusted-publishing always 'dist/spintropy-*'
+      - name: Publish ${{ matrix.project }}
+        run: uv publish --trusted-publishing always '${{ matrix.files }}'

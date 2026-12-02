@@ -103,15 +103,14 @@ are skipped, so a run that failed halfway can simply be re-run.
 
 ### Once, before the first release
 
-1. In the GitHub repository's settings, create two environments, `pypi` and
-   `testpypi`. Making yourself a required reviewer on `pypi` puts a manual
-   approval between a pushed tag and the upload.
-2. On pypi.org, and again on test.pypi.org, register a trusted publisher for
+1. On pypi.org, and again on test.pypi.org, register a trusted publisher for
    each of the seven projects, naming the repository that every
    `pyproject.toml` links to (owner `angusRobertson`, repository `spintropy`),
-   the workflow `release.yml`, and the environment `pypi` (`testpypi` on
+   the workflow `release.yml`, and an environment of that project's own:
+   `pypi-<project>`, as in `pypi-spintropy-lite` (`testpypi-<project>` on
    TestPyPI). For a project that does not exist yet this is a *pending*
-   publisher.
+   publisher, and the index accepts only one of those per repository, workflow
+   and environment, which is why the seven do not share one.
 
    ```
    spintropy-lite               spintropy-demodata
@@ -123,6 +122,11 @@ are skipped, so a run that failed halfway can simply be re-run.
    **A pending publisher does not reserve the name.** If someone else
    registers it first, the pending publisher is invalidated. Only the first
    upload claims a name.
+
+2. GitHub creates each environment the first time the workflow names it. To put
+   a manual approval between a pushed tag and the uploads, create
+   `pypi-spintropy-lite`, the first to run, in the repository's settings
+   beforehand and make yourself its required reviewer.
 
 ### Each release
 
