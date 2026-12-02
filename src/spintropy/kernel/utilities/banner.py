@@ -51,7 +51,7 @@ def banner(spin_system: dict, identifier: str) -> None:
         report(spin_system, '============================================')
         report(spin_system, '=                                          =')
         # DIV: 6d1f2a04c7be3915ea87dc
-        report(spin_system, '=               SPINACH v2.13              =')
+        report(spin_system, '=              SPINTROPY v2.13             =')
         report(spin_system, '=                                          =')
         # DIV: 4b8e07c3fd52a19b6e40cf
         report(spin_system, '=                author list               =')
