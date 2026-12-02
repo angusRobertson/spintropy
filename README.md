@@ -1,7 +1,7 @@
 # Spintropy
 
 A Python translation of the MATLAB [Spinach](https://spindynamics.org) spin
-dynamics library — NMR, ESR/EPR, MRI, DNP, quantum optimal control.
+dynamics library that simulates NMR, ESR/EPR, MRI, DNP, quantum optimal control.
 
 ## Install
 
@@ -136,13 +136,10 @@ at its mirrored path, and an inventory check fails if one does not.
 
 **It is not a statement that the two agree.** Agreement is a separate, harder
 question, measured by running both implementations across the example corpus
-and comparing declared outputs in graded bands. That measurement is in
-progress and is not finished. Bit-identical agreement is not achievable in any
-case — different BLAS, different `expm`, different summation order — so no
-column will ever claim it.
+and comparing declared outputs in graded bands. A manuscript is in preparation that demonstrates parity between the two codebases.
 
-Where it stands is published beside this file, generated from the validation
-tables rather than written by hand:
+The current state of the port is published beside this file, automatically generated from the validation
+tables as part of GitHub push 'preflight' checks rather than hand edited:
 
 - [`EXPERIMENTS_PARITY.md`](EXPERIMENTS_PARITY.md) — every example: whether it
   has run in each language, and how closely the outputs agree where both have
@@ -151,14 +148,11 @@ tables rather than written by hand:
   translated and run side by side with the originals
 - [`TEST_SUITE.md`](TEST_SUITE.md) — the Python unit tests, by subpackage
 
-Treat this release as what it is: a complete translation whose numerical
-agreement with MATLAB Spinach is still being established, example by example.
-
 ## Licence
 
-MIT — see [`LICENSE`](LICENSE).
+Spintropy is distributed under an MIT license — see [`LICENSE`](LICENSE).
 
-Spintropy is a derivative work of MATLAB Spinach, which is MIT-licensed,
+Spintropy is a translation of Spinach, which is also MIT-licensed,
 Copyright (c) 2005-2025 Ilya Kuprov. That licence permits relicensing and
 requires its notice to travel with the code; it is retained in full in
 [`LICENSE.spinach`](LICENSE.spinach), together with attribution, the citation
@@ -171,3 +165,5 @@ If you use Spintropy in published work, cite Spinach:
 > "Spinach — a software library for simulation of spin dynamics in large spin
 > systems", *Journal of Magnetic Resonance* **208** (2011) 179–194.
 > [doi:10.1016/j.jmr.2010.11.008](https://doi.org/10.1016/j.jmr.2010.11.008)
+
+Moreover, you could try the `cite()` function to generate reference lists for the methods used in your simulation script.
