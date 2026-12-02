@@ -12,7 +12,7 @@ build-backend = "hatchling.build"
 # from `uv pip install -e . --python .venv/bin/python`: the code, editable,
 # with the demonstration data already present in the checkout beside it.
 name = "spintropy-lite"
-version = "2.13"
+version = "2.13.0"
 description = "Python spin dynamics simulation library — a translation of MATLAB Spinach (code only)"
 readme = "README.md"
 requires-python = ">=3.11"

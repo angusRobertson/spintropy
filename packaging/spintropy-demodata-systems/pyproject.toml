@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "spintropy-demodata-systems"
-version = "2.13"
+version = "2.13.0"
 description = "Spintropy demonstration data: spin systems, molecular structures and tables"
 readme = "README.md"
 requires-python = ">=3.11"
