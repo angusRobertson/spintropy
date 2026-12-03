@@ -28,7 +28,9 @@ install.
 
 ## Requirements
 
-Python **3.11 or later**. Runtime dependencies install automatically: `numpy`,
+Python **3.11 to 3.14**. Python 3.15 is not supported yet: two dependencies,
+`h5py` and `scikit-image`, have not published builds for it. Runtime
+dependencies install automatically: `numpy`,
 `scipy`, `matplotlib`, `scikit-image`, `py-ubjson`, `h5py`, `pandas`,
 `openpyxl`, `threadpoolctl`, `jaxtyping`.
 

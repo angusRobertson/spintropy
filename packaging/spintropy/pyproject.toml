@@ -15,7 +15,8 @@ name = "spintropy"
 version = "2.13.0"
 description = "Python spin dynamics simulation library — a translation of MATLAB Spinach"
 readme = "README.md"
-requires-python = ">=3.11"
+# The same range as spintropy-lite, which sets it.
+requires-python = ">=3.11,<3.15"
 license = "MIT"
 license-files = ["LICENSE", "LICENSE.spinach"]
 authors = [{ name = "Angus J. Robertson", email = "angus.robertson@chem.lu.se" }]

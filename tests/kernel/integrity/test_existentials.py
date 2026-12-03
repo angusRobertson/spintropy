@@ -25,7 +25,7 @@ def _declared_floors() -> dict[str, str]:
     manifest = (ROOT / 'pyproject.toml').read_text()
     dependencies = re.search(r'^dependencies = \[(.*?)^\]', manifest, re.DOTALL | re.MULTILINE)
     floors = dict(re.findall(r'^\s*"([a-z0-9-]+)>=([0-9.]+)"', dependencies.group(1), re.MULTILINE))
-    floors['python'] = re.search(r'^requires-python = ">=([0-9.]+)"', manifest, re.MULTILINE).group(1)
+    floors['python'] = re.search(r'^requires-python = ">=([0-9.]+)[",]', manifest, re.MULTILINE).group(1)
     return floors
 
 
