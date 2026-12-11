@@ -1,9 +1,11 @@
 """Tests for kernel/utilities/dictum.py.
 
 Ground truth is MATLAB Spinach's `kernel/utilities/dictum.m`. Every expected
-value below is read off that file, so no MATLAB run is needed: the `.m` can only
-be exercised on an assumed spin system, which `create()` builds, and a MATLAB
-session that reaches `create()` is out of bounds for a unit test.
+value below is read off that file but one, which MATLAB R2025b measured: what
+is left of the Hamiltonian once the J term has gone is not zero. With zero
+shifts, the proton's `trace(M)/3-basefrqs` at 14.1 T is one unit in the last
+place of its Larmor frequency, and `hamiltonian.m` leaves 2.384e-07 rad/s of it
+on the diagonal of the pair, as the port does.
 
 The load-bearing case is that both coupling branches write the transposed cell
 as well as the forward one --
@@ -37,6 +39,9 @@ from spintropy import assume, basis, create, dictum, hamiltonian
 
 # A 1H-13C J-coupling in Hz, entered in one triangle only
 J_HZ = 140.0
+
+# MATLAB R2025b, max(abs(H(:))) of the uncoupled 1H-13C pair in either order, J ignored or never entered
+MATLAB_ZEEMAN_RESIDUE = 2.3840000000000002e-07
 
 
 def build(isotopes, scalar=None, coordinates=None):
@@ -97,7 +102,7 @@ def test_numeric_pair_reaches_a_coupling_in_the_lower_triangle():
     h_reference = isotropic_h(uncoupled)
 
     np.testing.assert_allclose(h_ignored, h_reference, rtol=0, atol=1e-9)
-    assert np.abs(h_ignored).max() == 0.0
+    assert np.abs(h_ignored).max() == MATLAB_ZEEMAN_RESIDUE
 
 
 def test_numeric_pair_in_reverse_order_sets_both_cells():
@@ -135,7 +140,7 @@ def test_isotope_pair_named_in_reverse_order_reaches_the_hamiltonian():
     h_ignored = isotropic_h(dictum(coupled, ['1H', '13C'], 'ignore'))
 
     np.testing.assert_allclose(h_ignored, isotropic_h(uncoupled), rtol=0, atol=1e-9)
-    assert np.abs(h_ignored).max() == 0.0
+    assert np.abs(h_ignored).max() == MATLAB_ZEEMAN_RESIDUE
 
 
 def test_dipolar_coupling_from_coordinates_is_removed_whole():

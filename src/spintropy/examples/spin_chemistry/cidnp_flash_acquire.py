@@ -82,6 +82,9 @@ def cidnp_flash_acquire():
     # Formalism and basis
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

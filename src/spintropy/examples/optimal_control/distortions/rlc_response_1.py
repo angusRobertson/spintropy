@@ -33,7 +33,7 @@ def rlc_response_1(interp_type='previous'):
     """RLC bandpass response on a composite pulse waveform."""
 
     # Settings (14N NMR @ 14.09 Tesla)
-    _, gamma_N = spin('14N')
+    _, gamma_N, _ = spin('14N')
     omega = 14.09 * gamma_N
     Q = 80
     n_slices = 20
@@ -94,7 +94,8 @@ def rlc_response_1(interp_type='previous'):
     sys_tf = TransferFunction(num, den)
 
     # Apply the RLC bandpass response kernel
-    _, out_signal, _ = lsim(sys_tf, inp_signal, time_grid)
+    # DIV: 0f016c029e1a3f6f354375
+    time_grid, out_signal, _ = lsim(sys_tf, inp_signal, time_grid)
 
     # Heterodyne out the carrier frequency
     out_real = +2 * _lowpass(out_signal * np.cos(omega * time_grid))

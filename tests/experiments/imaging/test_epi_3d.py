@@ -67,8 +67,13 @@ def _probe(spin_system, parameters, H, R, K, G, F):
 
 @pytest.fixture(scope='module')
 def spin_system():
-    """One proton in spherical-tensor Liouville space, with T1/T2 rates."""
-    sys = {'magnet': 14.1, 'isotopes': ['1H']}
+    """One proton in spherical-tensor Liouville space, with T1/T2 rates.
+
+    The field is 9.4 T because there a proton with no shift has a rotating-frame Zeeman frequency of exactly zero. At
+    14.1 T that frequency rounds to one unit in the last place of the Larmor frequency, 4.8e-7 rad/s, in MATLAB as here,
+    and the silent problem below would not be silent.
+    """
+    sys = {'magnet': 9.4, 'isotopes': ['1H']}
     inter = {
         'zeeman': {'scalar': [0.0]},
         'relaxation': ['t1_t2'],
@@ -332,8 +337,9 @@ def test_epi_3d_grumble_refuses_other_formalisms():
 
 
 def _separable_sample(formalism):
-    """A silent one-proton sample whose initial magnetisation factorises as f(x) g(y) h(z)."""
-    sys = {'magnet': 14.1, 'isotopes': ['1H']}
+    """A silent one-proton sample whose initial magnetisation factorises as f(x) g(y) h(z), at 9.4 T for the reason
+    the spin_system fixture gives."""
+    sys = {'magnet': 9.4, 'isotopes': ['1H']}
     inter = {'zeeman': {'scalar': [0.0]}}
     bas = {'formalism': formalism, 'approximation': 'none'}
     spin_system = test_spin_system(sys, inter, bas)

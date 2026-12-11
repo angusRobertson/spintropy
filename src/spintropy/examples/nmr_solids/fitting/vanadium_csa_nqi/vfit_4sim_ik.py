@@ -82,6 +82,9 @@ def vfit_4sim_ik():
 
         # Silence Spinach
         sys = {'output': 'hush', 'disable': ['hygiene']}
+        sys['enable'] = ['zte']
+
+        # sys['enable'] = ['zte', 'gpu']
 
         # Data dimensions
         sf_o1 = 157.7815

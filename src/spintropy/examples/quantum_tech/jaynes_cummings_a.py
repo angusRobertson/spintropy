@@ -52,7 +52,7 @@ def jaynes_cummings_a():
 
     # Cavity resonant with the electron
     # DIV: 40121851e686cbbb3f4224
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     e_frq = -sys['magnet'] * gamma_e / (2 * np.pi)
     # DIV: 16ab641367827d8df2163d
     inter = {'modes': {}}

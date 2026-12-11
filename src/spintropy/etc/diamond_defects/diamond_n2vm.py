@@ -114,8 +114,8 @@ def diamond_n2vm(parameters: dict) -> tuple[dict, dict]:
     elif parameters['nitrogen'] == '14N':
         # Scale the reported 15N hyperfine couplings to the 14N magnetogyric ratio
         # DIV: affc5eff4dbc569964b501
-        _, gamma_14n = spin('14N')
-        _, gamma_15n = spin('15N')
+        _, gamma_14n, _ = spin('14N')
+        _, gamma_15n, _ = spin('15N')
         scale = gamma_14n / gamma_15n
 
         # Set the trigonal quadrupolar principal-axis frame

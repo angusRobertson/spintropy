@@ -17,20 +17,22 @@ The claims pinned here:
   sqrtm(G) = g for a symmetric positive-definite g. The expectation is the
   user's input tensor, not a value computed by the code under test, scaled by
   the one conversion factor `gtensorof` applies to it,
-  |gamma_e|*hbar/(muB*freeg). That factor is 1 + 1.36e-9, not 1: `spin('E')`
-  carries the CODATA 2018 electron gamma, as `spin.m` does, while
-  `tolerances()` carries CODATA 2022's muB and freeg, as `tolerances.m` does.
-  So the test computes it from `spin('E')` and `spin_system['tols']`, the
-  sources `gtensorof` reads, and keeps an rtol of 1e-9, which the factor
-  alone would exceed.
+  |gamma_e|*hbar/(muB*freeg). That factor is 1 + 6.5e-12, not 1: `spin('E')`
+  carries CODATA 2022's electron gamma as published, as `spin.m` does, and
+  `tolerances()` carries CODATA 2022's muB and freeg, as `tolerances.m` does,
+  whose product over hbar is 6.5e-12 below that gamma. So the test computes
+  the factor from `spin('E')` and `spin_system['tols']`, the sources
+  `gtensorof` reads, and keeps an rtol of 1e-12, which the factor alone would
+  exceed.
 - **That factor is the ratio of two published electron gyromagnetic ratios.**
   CODATA's gamma_e is 2*|mu_e|/hbar = |g_e|*muB/hbar, so muB*freeg/hbar is
-  CODATA 2022's gamma_e to the rounding of the printed digits, 8.2e-12
-  relative, and the factor is gamma_e(CODATA 2018)/gamma_e(CODATA 2022) =
-  1 + 1.357e-9. A second test checks the g-tensor against that ratio, with
-  both gammas written as CODATA publishes them rather than read from the
-  package, at an rtol of 2e-11. With CODATA 2018's muB and freeg the factor is
-  1 + 4.4e-12, and that test fails by 1.35e-9.
+  CODATA 2022's gamma_e to 6.5e-12, and the factor is the ratio of the gamma
+  the isotope table carries to CODATA 2022's. Both are CODATA 2022's published
+  value, so the ratio is one. A second test checks the g-tensor against that
+  ratio, with both gammas written as CODATA publishes them rather than read
+  from the package, at an rtol of 2e-11. With CODATA 2018's electron gamma,
+  1.76085963023e11, which the isotope table carried before, the factor is
+  1 + 1.357e-9, and that test fails by 1.35e-9.
 - **A nucleus gets its small nuclear g.** `gtensorof.m`'s note says the same
   `mu=-mu_b*g*S/hbar` convention is used for nuclei. For a lone proton with no
   shift, the answer is |gamma_1H|*hbar/muB (about 3.04e-3) times the unit
@@ -57,9 +59,9 @@ G_USER = np.array([[2.10, 0.05, 0.08],
                    [0.08, 0.03, 1.95]])
 # fmt: on
 
-# The electron gyromagnetic ratio (s^-1 T^-1), as CODATA 2018 and CODATA 2022 publish it
-GAMMA_E_CODATA_2018 = 1.76085963023e11
+# The electron gyromagnetic ratio (s^-1 T^-1) as CODATA 2022 publishes it, and as the isotope table publishes it
 GAMMA_E_CODATA_2022 = 1.76085962784e11
+GAMMA_E_ISOTOPE_TABLE = 1.76085962784e11
 
 
 def _lone_spin(isotope: str, magnet: float, inter: dict) -> dict:
@@ -81,7 +83,7 @@ def test_a_lone_electron_returns_its_own_g_tensor(magnet):
 
     g = geffect(spin_system, [0, 1])
 
-    np.testing.assert_allclose(g, conversion * G_USER, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(g, conversion * G_USER, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize('magnet', [0.0, 3.5])
@@ -90,7 +92,7 @@ def test_a_lone_electron_s_g_tensor_is_scaled_by_the_ratio_of_the_published_gamm
 
     g = geffect(spin_system, [0, 1])
 
-    np.testing.assert_allclose(g, (GAMMA_E_CODATA_2018 / GAMMA_E_CODATA_2022) * G_USER, rtol=2e-11, atol=0)
+    np.testing.assert_allclose(g, (GAMMA_E_ISOTOPE_TABLE / GAMMA_E_CODATA_2022) * G_USER, rtol=2e-11, atol=0)
 
 
 @pytest.mark.parametrize('magnet', [0.0, 14.1])

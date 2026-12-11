@@ -78,7 +78,7 @@ def r2csa2tauc(
     _grumble(R2, del_sq, B0, isotope)
 
     # Get the Zeeman frequency
-    _multipl, gamma = spin(isotope)
+    _multipl, gamma, _ = spin(isotope)
     omega = -B0 * gamma
 
     # A zero frequency gives three NaN roots with zero imaginary parts, and no error

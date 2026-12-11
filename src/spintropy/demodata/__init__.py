@@ -27,6 +27,7 @@ _DEMODATA_DIR = os.path.dirname(os.path.abspath(__file__))
 # verifies this table against the packaging's force-include tables, so the two cannot drift
 _DISTRIBUTIONS = {
     'bmrb': 'spintropy-demodata-systems',
+    'csa': 'spintropy-demodata-systems',
     'expt': 'spintropy-demodata-spectra',
     'gaussian': 'spintropy-demodata-gaussian',
     'magres': 'spintropy-demodata-systems',

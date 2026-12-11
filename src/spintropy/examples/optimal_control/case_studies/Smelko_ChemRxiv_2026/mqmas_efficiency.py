@@ -74,7 +74,7 @@ def mqmas_efficiency():
 
     # 400 MHz magnet
     # DIV: 20c65dc30219f4d3daba69
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     sys = {'magnet': 2 * np.pi * 400e6 / gamma_1H}
     sys['isotopes'] = ['27Al']
 
@@ -145,10 +145,11 @@ def mqmas_efficiency():
     for s in range(2):
         # Parallel loop over the ensemble
         pulses = sequences[s]
+        # KEEP: b17e403dc5c17bfebec3c7
         signals = parfor(
             mqmas_ct_signal,
-            range(len(drifts)),
-            (drifts, pulses, rho_init, Lx, Ly, spin_system, tick_dt, mq_order),
+            drifts,
+            (pulses, rho_init, Lx, Ly, spin_system, tick_dt, mq_order),
         )
 
         # Powder average

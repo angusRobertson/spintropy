@@ -44,7 +44,7 @@ def g2freq(g: float | np.ndarray, B: float | np.ndarray) -> float | np.ndarray:
     _grumble(g, B)
 
     # Get the free electron carrier frequency
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     omega = B * gamma_e / (2 * np.pi)
 
     # Scale the frequency

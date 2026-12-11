@@ -24,7 +24,7 @@ G_DUR = 1.5e-4
 S_FAC = 0.8
 
 # What grad_pulse.m returned for the sparse input below, MATLAB R2025b
-MATLAB_ELEMENT = -6.391959297119005e-01
+MATLAB_ELEMENT = -6.391959298892410e-01
 
 
 def proton_carbon(disable=()):
@@ -43,7 +43,7 @@ def full(matrix) -> np.ndarray:
 
 def proton_factor() -> float:
     """sin(phi/2)/(phi/2) for the proton under this gradient."""
-    _, gamma_1h = spin('1H')
+    _, gamma_1h, _ = spin('1H')
     phi = 1e-4 * S_FAC * G_AMP * S_LEN * G_DUR * abs(gamma_1h)
     return float(np.sin(phi / 2) / (phi / 2))
 

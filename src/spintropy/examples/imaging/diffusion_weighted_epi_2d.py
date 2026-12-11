@@ -65,8 +65,10 @@ def diffusion_weighted_epi_2d():
     # Disable path tracing
     sys['disable'] = ['pt']
 
-    # GPU acceleration (uncomment if available)
-    # sys['enable'] = ['gpu']
+    # Enable zero track elimination, with optional GPU arithmetic
+    sys['enable'] = ['zte']
+
+    # sys['enable'] = ['zte', 'gpu']
 
     # Basis set
     bas = {}

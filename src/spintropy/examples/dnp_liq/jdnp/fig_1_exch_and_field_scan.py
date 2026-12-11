@@ -54,6 +54,9 @@ def fig_1_exch_and_field_scan():
     scale_figure(np.array([1.0, 0.65]))
     ax = plt.gca()
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Loop over the fields
     for n in range(len(field_grid)):
         # Set the magnet field

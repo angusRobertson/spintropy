@@ -12,12 +12,13 @@ build-backend = "hatchling.build"
 # from `uv pip install -e . --python .venv/bin/python`: the code, editable,
 # with the demonstration data already present in the checkout beside it.
 name = "spintropy-lite"
-version = "2.13.0"
+version = "2.13.1"
 description = "Python spin dynamics simulation library — a translation of MATLAB Spinach (code only)"
 readme = "README.md"
-# The ceiling is the newest Python every dependency publishes wheels for. On
-# 3.15 h5py and scikit-image had none on 2026-12-03, so pip compiled h5py from
-# source and failed for want of the HDF5 library. Raise it when they do.
+# The ceiling is the newest Python every dependency releases wheels for. On
+# 2026-12-03 the newest releases of h5py and scikit-image had none for 3.15, so
+# pip compiled h5py from source and failed for want of the HDF5 library. Raise
+# it when they do.
 requires-python = ">=3.11,<3.15"
 license = "MIT"
 license-files = ["LICENSE", "LICENSE.spinach"]
@@ -42,7 +43,6 @@ dependencies = [
     "matplotlib>=3.10.7",
     # 0.22.0 is built against numpy 1
     "scikit-image>=0.23.1",
-    "py-ubjson>=0.16",
     # 3.10.0 is built against numpy 1
     "h5py>=3.11",
     # 2.1.2 to 2.2.1 declare numpy<2
@@ -99,6 +99,7 @@ packages = ["src/spintropy"]
 # to force-included paths.
 exclude = [
     "src/spintropy/demodata/bmrb",
+    "src/spintropy/demodata/csa",
     "src/spintropy/demodata/expt",
     "src/spintropy/demodata/gaussian",
     "src/spintropy/demodata/magres",
@@ -127,6 +128,7 @@ exclude = [
 include = ["src/spintropy", "scripts", "tests", "pyproject.toml", "README.md", "LICENSE", "LICENSE.spinach"]
 exclude = [
     "src/spintropy/demodata/bmrb",
+    "src/spintropy/demodata/csa",
     "src/spintropy/demodata/expt",
     "src/spintropy/demodata/gaussian",
     "src/spintropy/demodata/magres",

@@ -4,8 +4,8 @@ The four bound searches are direction-aware -- a descending ppm axis, which is
 what a negative-gamma isotope such as 15N gives, takes find(...,1,'last')
 crossings -- and cropping bounds that lie outside either axis are refused.
 
-The MATLAB numbers below were printed by crop_2d.m itself, under MATLAB R2026a
-and Spinach at `94507779`, on the same inputs: spectra whose elements are their
+The MATLAB numbers below were printed by crop_2d.m itself, under MATLAB R2025b
+and Spinach at `27dcefef`, on the same inputs: spectra whose elements are their
 own 1-based column-major linear indices, so the first retained element and the
 crop size give the four 1-based bounds. The Python bounds must be exactly one less.
 
@@ -48,13 +48,13 @@ MATLAB_CASES = {
 # fmt: off
 LOWER_AT_MINIMUM = {
     'f1_ascending_1H':   (0, ['1H', '15N'], [-100.0, 50.0], (2, 249, 90, 206),
-                          -16.65715967325281, 15.527025613305522, [248, 117]),
+                          -16.657159695668064, 15.527025635545655, [248, 117]),
     'f1_descending_15N': (0, ['15N', '1H'], [-10.0, 6.0], (1, 255, 53, 176),
-                          -162.99183957164868, 163.27523988323648, [255, 124]),
+                          -163.0671958980536, 163.35118956654222, [255, 124]),
     'f2_ascending_1H':   (1, ['15N', '1H'], [-100.0, 50.0], (90, 206, 2, 249),
-                          -16.65715967325281, 15.527025613305522, [117, 248]),
+                          -16.657159695668064, 15.527025635545655, [117, 248]),
     'f2_descending_15N': (1, ['1H', '15N'], [-10.0, 6.0], (53, 176, 1, 255),
-                          -162.99183957164868, 163.27523988323648, [124, 255]),
+                          -163.0671958980536, 163.35118956654222, [124, 255]),
 }
 # fmt: on
 
@@ -65,13 +65,13 @@ LOWER_AT_MINIMUM = {
 # MATLAB's axis_f2_ppm(200), axis_f2_ppm[199] here.
 # fmt: off
 F2_UPPER_AT_MAXIMUM = {
-    '1H':  (['15N', '1H'], [-100.0, 50.0], -15.65715967325281, 16.527025613305522),
-    '15N': (['1H', '15N'], [-10.0, 6.0], -161.99183957164868, 164.27523988323648),
+    '1H':  (['15N', '1H'], [-100.0, 50.0], -15.657159695668064, 16.527025635545655),
+    '15N': (['1H', '15N'], [-10.0, 6.0], -162.0671958980536, 164.35118956654222),
 }
 F2_UPPER_ON_AN_INTERIOR_POINT = {
-    '1H':  (['15N', '1H'], [-100.0, 50.0], -15.65715967325281, 9.2395182562574192,
+    '1H':  (['15N', '1H'], [-100.0, 50.0], -15.657159695668064, 9.2395182686908779,
             (90, 206, 9, 201), [117, 193]),
-    '15N': (['1H', '15N'], [-10.0, 6.0], -161.99183957164868, -91.121422122732724,
+    '15N': (['1H', '15N'], [-10.0, 6.0], -162.0671958980536, -91.163550462691376,
             (53, 176, 199, 255), [124, 57]),
 }
 # fmt: on
@@ -93,7 +93,7 @@ def _indexed(shape):
 
 def _ppm_axis(offset, sweep, npoints, isotope):
     # The .m's own Hz-to-ppm expression, built from the public inputs
-    _, gamma = spin(isotope)
+    _, gamma, _ = spin(isotope)
     return 1e6 * (2.0 * np.pi) * ft_axis(offset, sweep, npoints) / (gamma * 14.1)
 
 

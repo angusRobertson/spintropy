@@ -29,8 +29,9 @@ Note: the direct product order is Z(x)Y(x)X(x)Spin, this cor-
       responds to a column-wise vectorization of a 3D array
       with dimensions ordered as [X Y Z].
 
-Note: polyadic objects are returned, use inflate() to get the
-      corresponding sparse matrix.
+Note: polyadic objects are returned. Fourier derivatives with
+      polyadics enabled are action-only and cannot be inflated;
+      disable polyadics to retain materialisable numeric cores.
 
 Translated from hydrodynamics.m
 
@@ -81,7 +82,9 @@ def hydrodynamics(
         spin_system['sys']['enable'], and a sparse matrix when it is
         not. For a one-dimensional sample it is -1j times the
         derivative matrix itself either way: sparse for finite
-        differences, full for Fourier differentiation.
+        differences, full for Fourier differentiation with polyadics
+        disabled, and an action-only Polyadic for Fourier
+        differentiation with polyadics enabled.
     Fy : Polyadic, sparse matrix or None
         Derivative operator along y, None for a one-dimensional sample.
     Fz : Polyadic, sparse matrix or None
@@ -110,13 +113,13 @@ def hydrodynamics(
 
     elif deriv[0] == 'fourier':
         # Fourier derivatives
-        _, Dx = fourdif(npts[0], 1)
+        _, Dx = fourdif(spin_system, npts[0], 1)
         Dx = (2 * np.pi / dims[0]) * Dx
         if ndim >= 2:
-            _, Dy = fourdif(npts[1], 1)
+            _, Dy = fourdif(spin_system, npts[1], 1)
             Dy = (2 * np.pi / dims[1]) * Dy
         if ndim >= 3:
-            _, Dz = fourdif(npts[2], 1)
+            _, Dz = fourdif(spin_system, npts[2], 1)
             Dz = (2 * np.pi / dims[2]) * Dz
 
     else:

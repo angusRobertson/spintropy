@@ -102,7 +102,7 @@ def trosy_eff(
 
     # Magnetogyric ratio of the first spin
     # DIV: 86e9897caf10536f8b2f63
-    _, gamma = spin(isotopes[0])
+    _, gamma, _ = spin(isotopes[0])
 
     # Anisotropic part of the Zeeman tensor at our field
     Z = 1e-6 * B0 * (csa - np.eye(3) * np.trace(csa) / 3) * gamma
@@ -169,8 +169,8 @@ def _grumble(
 
     # Only spin-1/2 isotopes are supported
     # DIV: 86e9897caf10536f8b2f63
-    mult_a, _ = spin(isotopes[0])
-    mult_b, _ = spin(isotopes[1])
+    mult_a, _, _ = spin(isotopes[0])
+    mult_b, _, _ = spin(isotopes[1])
     if mult_a != 2 or mult_b != 2:
         raise ValueError('this function only supports spin-1/2 isotopes.')
 

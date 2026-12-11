@@ -55,7 +55,7 @@ def _spin_system(g_second, bas_extra):
 
 def _operators(spin_system, g_second):
     """Zeeman part at 1 T with a transverse term, Heisenberg exchange, and the observable."""
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     Sx = [operator(spin_system, 'Lx', n) for n in range(2)]
     Sy = [operator(spin_system, 'Ly', n) for n in range(2)]
     Sz = [operator(spin_system, 'Lz', n) for n in range(2)]

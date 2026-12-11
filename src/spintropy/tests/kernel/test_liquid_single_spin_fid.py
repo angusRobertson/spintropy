@@ -9,6 +9,8 @@ Outputs:
 
 The test simulates a zero-offset one-spin FID. With no Hamiltonian and no
 relaxation, transverse magnetisation is constant in time.
+The proton carrier is fixed at its original 14.1 T regression value,
+3772062842.904 rad/s, independently of isotope-data revisions.
 
 Translated from test_liquid_single_spin_fid.m
 
@@ -27,7 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from spintropy import acquire, liquid, state
+from spintropy import acquire, liquid, spin, state
 from spintropy.tests.lib.test_close import test_close
 from spintropy.tests.lib.test_spin_system import test_spin_system
 
@@ -39,7 +41,7 @@ def test_liquid_single_spin_fid():
 
     # Build a one-spin Liouville-space system
     sys = {}
-    sys['magnet'] = 14.1
+    sys['magnet'] = 3772062842.904 / spin('1H')[1]
     sys['isotopes'] = ['1H']
     inter = {}
     inter['zeeman'] = {'scalar': [0]}

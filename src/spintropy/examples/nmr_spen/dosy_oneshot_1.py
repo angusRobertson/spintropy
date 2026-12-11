@@ -68,7 +68,7 @@ def dosy_oneshot_1():
 
     # Algorithmic options ('gpu' may be added to the list)
     sys['disable'] = ['pt']
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

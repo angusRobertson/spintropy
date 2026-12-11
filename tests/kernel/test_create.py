@@ -1660,8 +1660,8 @@ def test_a_non_conserving_exchange_matrix_is_still_refused():
 # together. 'gpu' is left out: its branch needs a device, and changes the process's backend.
 NO_DIRECTORY_SWITCHES = (
     *(('enable', [switch]) for switch in ('op_cache', 'greedy', 'paranoia', 'sodd', 'cowboy')),
-    *(('enable', [switch]) for switch in ('polyadic', 'dafuq', 'prop_cache', 'ham_cache')),
-    *(('disable', [switch]) for switch in ('zte', 'pt', 'symmetry', 'krylov', 'clean-up', 'hygiene')),
+    *(('enable', [switch]) for switch in ('polyadic', 'dafuq', 'prop_cache', 'ham_cache', 'zte')),
+    *(('disable', [switch]) for switch in ('pt', 'symmetry', 'krylov', 'clean-up', 'hygiene')),
     *(('disable', [switch]) for switch in ('dss', 'expv', 'trajlevel', 'merge', 'colorbar', 'asyredf')),
     ('enable', ['op_cache', 'ham_cache', 'prop_cache']),
 )
@@ -1954,6 +1954,7 @@ def test_a_default_scratch_that_cannot_be_made_raises_what_makedirs_raises(isola
 
 # The sys.enable whitelist of create.m's grumble
 ENABLE_SWITCHES = (
+    'zte',
     'gpu',
     'op_cache',
     'greedy',
@@ -1976,10 +1977,43 @@ def test_xmemlist_is_an_unrecognised_enable_switch():
 
 @pytest.mark.parametrize('switch', ENABLE_SWITCHES)
 def test_every_remaining_enable_switch_passes_the_whitelist(switch):
-    """Each of the ten survivors gets past the whitelist and stops at the empty isotope list."""
+    """Each legal switch, 'zte' among them, gets past the whitelist and stops at the empty isotope list."""
 
     with _raises_exactly("sys['isotopes'] list cannot be empty."):
         create({'magnet': 1, 'isotopes': [], 'enable': [switch], 'output': 'hush'}, {})
+
+
+# The sys.disable whitelist of create.m's grumble
+DISABLE_SWITCHES = (
+    'pt',
+    'symmetry',
+    'krylov',
+    'clean-up',
+    'hygiene',
+    'dss',
+    'expv',
+    'trajlevel',
+    'merge',
+    'colorbar',
+    'asyredf',
+)
+
+
+def test_zte_is_an_unrecognised_disable_switch():
+    """create.m does not list 'zte' among the legal sys.disable switches: zero track elimination is opt-in."""
+
+    with _raises_exactly("unrecognised switch in sys['disable'] field."):
+        create({'magnet': 1, 'isotopes': [], 'disable': ['zte'], 'output': 'hush'}, {})
+    with _raises_exactly("unrecognised switch in sys['disable'] field."):
+        create({'magnet': 1, 'isotopes': [], 'disable': ['pt', 'zte'], 'enable': ['zte'], 'output': 'hush'}, {})
+
+
+@pytest.mark.parametrize('switch', DISABLE_SWITCHES)
+def test_every_disable_switch_passes_the_whitelist(switch):
+    """Each legal switch gets past the whitelist and stops at the empty isotope list."""
+
+    with _raises_exactly("sys['isotopes'] list cannot be empty."):
+        create({'magnet': 1, 'isotopes': [], 'disable': [switch], 'output': 'hush'}, {})
 
 
 # ---------------------------------------------------------------------------
@@ -1991,15 +2025,15 @@ def test_every_remaining_enable_switch_passes_the_whitelist(switch):
 # ---------------------------------------------------------------------------
 
 # 14.1 T, MATLAB's zeeman.matrix for a bare 1H and a 13C with eigenvalues [1 2 -3] ppm
-PROTON_MATRIX = -3772062842.9039998 * np.eye(3)
-CARBON_MATRIX = np.diag([-948688992.68804395, -948689941.37608802, -948685197.93586802])
+PROTON_MATRIX = -3772062837.8280001 * np.eye(3)
+CARBON_MATRIX = np.diag([-948631982.17724049, -948632930.80827427, -948628187.65310645])
 
 # 14.1 T, MATLAB's zeeman.matrix for a 1H at [1 2 3], chi=diag([1 1 -2])*1e-30 at the origin
 SHIFTED_PROTON_MATRIX = np.array(
     [
-        [-3772062842.9039998, -2.4558408365062446e-24, 7.3675225095187349e-24],
-        [-2.4558408365062446e-24, -3772062842.9039998, 1.473504501903747e-23],
-        [-3.6837612547593675e-24, -7.3675225095187349e-24, -3772062842.9039998],
+        [-3772062837.8280001, -2.4558408332014624e-24, 7.3675224996043863e-24],
+        [-2.4558408332014624e-24, -3772062837.8280001, 1.4735044999208773e-23],
+        [-3.6837612498021932e-24, -7.3675224996043863e-24, -3772062837.8280001],
     ]
 )
 
@@ -2379,17 +2413,42 @@ def test_a_complex_sparse_matrix_is_refused_in_every_format(field, sparse_format
         create(*_sparse_chem_deck(field, sps.csc_matrix(dense).asformat(sparse_format)))
 
 
-def test_the_disabled_pt_and_zte_report_lines_read_as_the_m_does(capsys):
+def test_the_disabled_pt_and_enabled_zte_report_lines_read_as_the_m_does(capsys):
     """create.m prints '> detection of non-interacting subspaces' and '> elimination of unpopulated states'."""
 
     sys_spec = _sys(['1H'], output='console')
-    sys_spec['disable'] = ['pt', 'zte']
+    sys_spec['disable'] = ['pt']
+    sys_spec['enable'] = ['greedy', 'zte']
     create(sys_spec, {})
     out = capsys.readouterr().out
 
     assert '         > detection of non-interacting subspaces\n' in out
     assert '         > elimination of unpopulated states\n' in out
     assert 'automatic' not in out
+
+    # The lines of the two reports, in the order MATLAB R2025b printed them for the same request
+    reported = [line.split('] ', 1)[-1].strip() for line in out.splitlines()]
+    reported = [line for line in reported if line.startswith('> ') or 'the following functionality' in line]
+    assert reported[:5] == [
+        'WARNING: the following functionality is disabled by the user',
+        '> detection of non-interacting subspaces',
+        'WARNING: the following functionality is enabled by the user',
+        '> elimination of unpopulated states',
+        '> greedy parallelisation',
+    ]
+
+
+def test_the_zte_report_line_is_printed_only_when_zte_is_enabled(capsys):
+    """Zero track elimination is reported among the enabled features, and not at all when it is not enabled."""
+
+    sys_spec = _sys(['1H'], output='console')
+    sys_spec['enable'] = ['greedy']
+    sys_spec['disable'] = ['pt']
+    create(sys_spec, {})
+    out = capsys.readouterr().out
+
+    assert 'the following functionality is enabled by the user' in out
+    assert 'elimination of unpopulated states' not in out
 
 
 class _GpuNamedBackend:

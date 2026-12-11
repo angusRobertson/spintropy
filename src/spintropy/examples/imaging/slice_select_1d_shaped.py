@@ -63,6 +63,9 @@ def slice_select_1d_shaped():
     bas['formalism'] = 'sphten-liouv'
     bas['approximation'] = 'none'
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

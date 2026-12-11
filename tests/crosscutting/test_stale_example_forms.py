@@ -10,6 +10,8 @@ which moves a number:
      one named by species, `state(spin_system, 'Lz', '1H')`;
   3. parameters nothing reads (`decouple_f1`, `decouple_f2`, `beta`) were deleted;
   4. a GPU switch was commented out, so the example runs on the CPU as MATLAB's does.
+     Since MATLAB made zero-track elimination opt-in, that example enables `'zte'`
+     alone, and the line that would add `'gpu'` to it stays commented out.
 
 The tests read the example source with `ast`, because the examples are too
 expensive to run here, and compare it with what the MATLAB example does. The
@@ -200,12 +202,30 @@ def test_the_deleted_parameters_are_read_by_no_sequence_the_examples_run(relativ
     assert not [key for key in SEQUENCES_NOT_READING[relative] if key in constants]
 
 
-def test_mas_powder_dd_nqi_does_not_ask_for_the_gpu():
-    """MATLAB's example has the GPU switch commented out, so the example runs on the CPU."""
+def _enable_assignments(tree):
+    """The literal value of every `sys['enable'] = ...` assignment, in source order."""
 
-    constants = _string_constants(_example_tree('nmr_solids/case_studies/mas_powder_dd_nqi'))
-    assert 'gpu' not in constants
-    assert 'enable' not in constants
+    values = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        target = node.targets[0]
+        if (
+            isinstance(target, ast.Subscript)
+            and getattr(target.value, 'id', None) == 'sys'
+            and isinstance(target.slice, ast.Constant)
+            and target.slice.value == 'enable'
+        ):
+            values.append(ast.literal_eval(node.value))
+    return values
+
+
+def test_mas_powder_dd_nqi_does_not_ask_for_the_gpu():
+    """MATLAB's example enables zero-track elimination alone, its GPU variant commented out, so it runs on the CPU."""
+
+    tree = _example_tree('nmr_solids/case_studies/mas_powder_dd_nqi')
+    assert 'gpu' not in _string_constants(tree)
+    assert _enable_assignments(tree) == [['zte']]
 
 
 def test_header_lines_follow_the_matlab_examples():
@@ -419,8 +439,8 @@ def test_the_sequence_is_handed_no_deleted_parameter(relative, monkeypatch):
         handed.update(parameters)
         raise _Reached
 
-    def parfor_stand_in(worker, indices, arguments, **options):
-        handed.update(arguments[2])
+    def parfor_stand_in(worker, items, arguments, **options):
+        handed.update(arguments[1])
         raise _Reached
 
     monkeypatch.setattr(module, 'basis', lambda spin_system, bas: spin_system, raising=False)
@@ -434,7 +454,7 @@ def test_the_sequence_is_handed_no_deleted_parameter(relative, monkeypatch):
 
 
 def test_mas_powder_dd_nqi_hands_create_no_gpu_switch(monkeypatch):
-    """`create` is given no `enable` list, so the example cannot ask for the device."""
+    """`create` is given the `enable` list `['zte']`, as the .m gives it, so the example cannot ask for the device."""
 
     relative = 'nmr_solids/case_studies/mas_powder_dd_nqi'
     module = _example_module(relative, monkeypatch)
@@ -448,7 +468,7 @@ def test_mas_powder_dd_nqi_hands_create_no_gpu_switch(monkeypatch):
     _run_to_the_stand_in(module, relative)
 
     assert 'isotopes' in handed
-    assert 'enable' not in handed
+    assert handed['enable'] == ['zte']
 
 
 def test_diffusion_weighted_2d_leaves_path_tracing_on(monkeypatch):

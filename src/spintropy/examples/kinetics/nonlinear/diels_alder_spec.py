@@ -301,11 +301,16 @@ def diels_alder_spec():
     # Preallocate FID list
     fids_list = []
 
-    # Run NMR experiments (n = 0 to 8)
+    # Pair each acquisition time (n = 0 to 8) with its initial condition
+    # DIV: 49ec2c859cf9825c2c0848
+    acquisitions = [(n, chem_traj[:, [np.argmin(np.abs(chem_time_grid - n))]]) for n in range(9)]
+
+    # Run NMR experiments
+    # DIV: e6ea6d1a84f87134fa7455
     fids_list[:] = parfor(
         diels_alder_fid,
-        range(9),
-        (chem_traj, chem_time_grid, spin_system, Hy, parameters, nmr_dt, H, R, G, Hp, rrc, A, B),
+        acquisitions,
+        (spin_system, Hy, parameters, nmr_dt, H, R, G, Hp, rrc, A, B),
     )
 
     # Merge into array and apply apodisation

@@ -203,10 +203,10 @@ class TestNoLoopIndexIsCaptured:
 
 
 class TestTheSpinSystem:
-    """A ghost spin with no interactions, in the full spherical-tensor Liouville space."""
+    """A ghost spin with no interactions, in the full spherical-tensor Liouville space, zero-track elimination on."""
 
     def test_a_ghost_spin_at_zero_field(self, run):
-        assert run['create']['sys'] == {'magnet': 0, 'isotopes': ['G']}
+        assert run['create']['sys'] == {'magnet': 0, 'isotopes': ['G'], 'enable': ['zte']}
 
     def test_no_interaction_is_set(self, run):
         inter = run['create']['inter']

@@ -101,8 +101,8 @@ def isoswap(sys: dict, inter: dict, spins: list | np.ndarray, new_iso: str) -> t
     n_isotopes = len(sys['isotopes'])
     for n in spins:
         # Get the gamma ratio
-        _, gamma_new = spin(new_iso)
-        _, gamma_old = spin(sys['isotopes'][n])
+        _, gamma_new, _ = spin(new_iso)
+        _, gamma_old, _ = spin(sys['isotopes'][n])
         gamma_ratio = gamma_new / gamma_old
 
         # Loop over coupling partners

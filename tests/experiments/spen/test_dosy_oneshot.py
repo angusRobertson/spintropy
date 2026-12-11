@@ -247,8 +247,8 @@ def _sequence_fid(enable: list) -> np.ndarray:
 
 @pytest.mark.parametrize('enable', [pytest.param([], id='default'), pytest.param(['polyadic'], id='polyadic')])
 def test_the_whole_sequence_gives_matlabs_fid(enable):
-    """MATLAB R2025b, dosy_oneshot.m on this problem: sum of moduli 1.0000487403526, f(2) 0.0455443433+0.0428058826i."""
+    """MATLAB R2025b, dosy_oneshot.m on this problem: sum of moduli 1.0000541653358, f(2) 0.0455445905+0.0428061147i."""
     fid = _sequence_fid(enable)
     assert fid.shape == (16,)
-    np.testing.assert_allclose(np.abs(fid).sum(), 1.0000487403526, rtol=1e-10)
-    np.testing.assert_allclose(fid[1], 0.04554434334 + 0.04280588257j, rtol=1e-9)
+    np.testing.assert_allclose(np.abs(fid).sum(), 1.0000541653358301, rtol=1e-10)
+    np.testing.assert_allclose(fid[1], 0.045544590453955043 + 0.042806114732922895j, rtol=1e-9)

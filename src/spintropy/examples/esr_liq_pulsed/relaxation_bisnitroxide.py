@@ -80,6 +80,9 @@ def relaxation_bisnitroxide():
     inter['rlx_keep'] = 'labframe'
     inter['tau_c'] = [4e-10]
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

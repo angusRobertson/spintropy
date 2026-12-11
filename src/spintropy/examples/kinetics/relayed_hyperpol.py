@@ -106,6 +106,9 @@ def relayed_hyperpol():
     inter['chem']['flux_rate'][10:20, 0:4] = 20
     inter['chem']['flux_type'] = 'intermolecular'
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

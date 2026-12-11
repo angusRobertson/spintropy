@@ -76,7 +76,7 @@ def mri_2d_plot(
     # Set the option
     if method == 'image':
         # Get the magnetogyric ratio
-        _, gamma = spin(parameters['spins'][0])
+        _, gamma, _ = spin(parameters['spins'][0])
 
         # Get field of view along dimension 1 (phase encoding)
         max_freq = gamma * parameters['pe_grad_dur'] * parameters['pe_grad_amp']
@@ -115,7 +115,7 @@ def mri_2d_plot(
 
     elif method == 'k-space':
         # Get the magnetogyric ratio
-        _, gamma = spin(parameters['spins'][0])
+        _, gamma, _ = spin(parameters['spins'][0])
 
         # Get max spatial frequency along dimension 1 (phase encoding)
         max_freq_1 = gamma * parameters['pe_grad_dur'] * parameters['pe_grad_amp']

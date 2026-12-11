@@ -14,8 +14,8 @@ it is a slip in seven spectra at once, and every slip available here is silent:
 a transposed zerofill pairing, a conjugation on the wrong term, a sign flip in
 the States combination, and apodisation handed the subsystem instead of the
 parent spin_system all produce an array of exactly the right shape and dtype.
-`liquid()` is stubbed out -- these examples are minutes-to-hours tier and
-`liquid()` is tested at its own mirrored path.
+For those claims `liquid()` is stubbed out -- these examples are
+minutes-to-hours tier and `liquid()` is tested at its own mirrored path.
 
 The load-bearing claims:
 
@@ -31,11 +31,16 @@ The load-bearing claims:
 - the call site's reduction is the mirror of the .m preallocation, and folds
   in item order, so the two paths give the same sum.
 
+The last class runs the body unstubbed on a molecule of five spins. Each
+isotopomer is the item of its own iteration, the answer is the one the same
+statements give with no loop, and the item is left as it was.
+
 Coverage: the transport and arithmetic contract.
 """
 
 from __future__ import annotations
 
+import copy
 import inspect
 import operator
 import pickle
@@ -45,7 +50,7 @@ import pytest
 from numpy.fft import fft, fftshift
 
 from conftest import needs_a_pool
-from spintropy import hsqc, parfor
+from spintropy import apodisation, basis, create, dilute, hsqc, liquid, parfor
 from spintropy.examples.nmr_liquids import isotopomer_states_pos_conj_neg as body_module
 from spintropy.examples.nmr_liquids.isotopomer_states_pos_conj_neg import isotopomer_states_pos_conj_neg
 from spintropy.kernel.utilities import parallel
@@ -103,15 +108,13 @@ def stubbed(monkeypatch):
 
 
 PARENT = {'tag': 'parent'}
-SUBSYSTEMS = [{'tag': 'iso0'}, {'tag': 'iso1'}]
+ISOTOPOMER = {'tag': 'iso0', 'comp': {'isotopes': ['1H', '13C']}, 'inter': {'proxmatrix': 'graph'}}
 PARAMETERS = {'zerofill': ZEROFILL}
 WINDOW = [['sqcos'], ['sqcos']]
 
 
-def _run(window=WINDOW, n=0):
-    return isotopomer_states_pos_conj_neg(
-        n, SUBSYSTEMS, {'formalism': 'sphten-liouv'}, PARAMETERS, PARENT, hsqc, window
-    )
+def _run(window=WINDOW):
+    return isotopomer_states_pos_conj_neg(ISOTOPOMER, {'formalism': 'sphten-liouv'}, PARAMETERS, PARENT, hsqc, window)
 
 
 def _apodised(raw):
@@ -141,7 +144,6 @@ class TestTheBodyCrossesToAWorker:
     def test_the_example_broadcast_survives_the_refusal_check(self):
         """The exact tuple hsqc_strychnine.py hands parfor, minus the heavy parts."""
         broadcast: tuple = (
-            [{'a': 1}],
             {'formalism': 'sphten-liouv'},
             {'zerofill': [512, 512]},
             {'sys': {}},
@@ -152,7 +154,7 @@ class TestTheBodyCrossesToAWorker:
 
     def test_a_lambda_in_that_slot_is_still_refused(self):
         """Guard on the premise: the ban this module exists to satisfy is live."""
-        broadcast: tuple = ([{'a': 1}], {}, {}, {}, lambda spin_system, parameters: None, [])
+        broadcast: tuple = ({}, {}, {}, lambda spin_system, parameters: None, [])
         with pytest.raises(parallel.ParforLambdaError) as caught:
             parallel._refuse_unpicklable(isotopomer_states_pos_conj_neg, broadcast)
         assert 'functools.partial' in str(caught.value)
@@ -270,11 +272,24 @@ class TestApodisationGetsTheParentSpinSystem:
 
 
 class TestTheBroadcastReachesTheRightCallees:
-    """A wrong item index or a dropped sequence handle is a wrong spectrum."""
+    """A wrong isotopomer or a dropped sequence handle is a wrong spectrum."""
 
-    def test_the_item_indexes_the_subsystem_list(self, stubbed):
-        _run(n=1)
-        assert stubbed.basis_calls[0][0] is SUBSYSTEMS[1]
+    def test_the_isotopomer_is_what_gets_a_basis(self, stubbed):
+        _run()
+        assert len(stubbed.basis_calls) == 1
+        assert stubbed.basis_calls[0][0] == ISOTOPOMER
+
+    def test_basis_gets_dictionaries_of_its_own(self, stubbed):
+        """basis() writes into the dictionary it is given and into its comp and inter. The body hands it copies of
+        those three, holding the caller's own values, so the item is left as it was."""
+        _run()
+        passed = stubbed.basis_calls[0][0]
+        assert passed is not ISOTOPOMER
+        assert passed['comp'] is not ISOTOPOMER['comp']
+        assert passed['inter'] is not ISOTOPOMER['inter']
+        assert passed['tag'] is ISOTOPOMER['tag']
+        assert passed['comp']['isotopes'] is ISOTOPOMER['comp']['isotopes']
+        assert passed['inter']['proxmatrix'] is ISOTOPOMER['inter']['proxmatrix']
 
     def test_the_sequence_handle_reaches_liquid(self, stubbed):
         _run()
@@ -284,9 +299,9 @@ class TestTheBroadcastReachesTheRightCallees:
         assert mode == 'nmr'
 
 
-def _spectrum_algorithm(n, blocks):
+def _spectrum_algorithm(block):
     """Stand-in for the real body: the same shape, without a simulation."""
-    return blocks[n]
+    return block
 
 
 class TestTheCallSiteReduction:
@@ -300,9 +315,7 @@ class TestTheCallSiteReduction:
         for block in blocks:
             spectrum = spectrum + block
 
-        folded = parfor(
-            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial
-        )
+        folded = parfor(_spectrum_algorithm, blocks, (), serial=True, reduction=operator.add, initial=initial)
         assert np.array_equal(folded, spectrum)
 
     def test_the_preallocation_is_not_mutated_by_the_fold(self):
@@ -310,7 +323,7 @@ class TestTheCallSiteReduction:
         silently double-count on a second call."""
         blocks = [np.ones((3, 3), dtype=complex) for _ in range(4)]
         initial = np.zeros((3, 3), dtype=complex)
-        parfor(_spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial)
+        parfor(_spectrum_algorithm, blocks, (), serial=True, reduction=operator.add, initial=initial)
         assert np.array_equal(initial, np.zeros((3, 3), dtype=complex))
 
     @needs_a_pool
@@ -318,12 +331,8 @@ class TestTheCallSiteReduction:
         """Item-order folding, so the two paths agree exactly, not approximately."""
         blocks = [np.full((4, 4), 1 / (n + 3), dtype=complex) for n in range(6)]
         initial = np.zeros((4, 4), dtype=complex)
-        serial = parfor(
-            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=True, reduction=operator.add, initial=initial
-        )
-        concurrent = parfor(
-            _spectrum_algorithm, range(len(blocks)), (blocks,), serial=False, reduction=operator.add, initial=initial
-        )
+        serial = parfor(_spectrum_algorithm, blocks, (), serial=True, reduction=operator.add, initial=initial)
+        concurrent = parfor(_spectrum_algorithm, blocks, (), serial=False, reduction=operator.add, initial=initial)
         assert np.array_equal(serial, concurrent)
 
 
@@ -332,7 +341,7 @@ class TestTheSignatureMatchesTheCallSite:
 
     def test_the_body_takes_the_item_first_then_the_broadcast(self):
         names = list(inspect.signature(isotopomer_states_pos_conj_neg).parameters)
-        assert names == ['n', 'subsystems', 'bas', 'parameters', 'spin_system', 'sequence', 'window']
+        assert names == ['isotopomer', 'bas', 'parameters', 'spin_system', 'sequence', 'window']
 
     def test_it_matches_the_pilot_body_argument_for_argument(self):
         """Both bodies are called the same way; a divergence would be a trap."""
@@ -341,3 +350,164 @@ class TestTheSignatureMatchesTheCallSite:
         assert list(inspect.signature(isotopomer_states_pos_conj_neg).parameters) == list(
             inspect.signature(isotopomer_fid).parameters
         )
+
+
+# --------------------------------------------------------------------------
+# Each isotopomer is its own item: the body takes one spin system, and leaves it as it was
+# --------------------------------------------------------------------------
+
+# An IK-1 basis, so that basis() builds its coupling and proximity graphs and writes them into the spin system
+SMALL_BAS = {
+    'formalism': 'sphten-liouv',
+    'approximation': 'IK-1',
+    'connectivity': 'scalar_couplings',
+    'prox_level': 1,
+    'inter_level': 3,
+}
+
+# Sequence parameters and apodisation window for the small molecule below
+SMALL_PARAMETERS = {
+    'J': 140,
+    'sweep': [6000, 2000],
+    'offset': [5500, 1000],
+    'npoints': [16, 16],
+    'zerofill': [32, 32],
+    'spins': ['13C', '1H'],
+    'decouple_f1': ['1H'],
+    'decouple_f2': ['13C'],
+    'axis_units': 'ppm',
+}
+SMALL_WINDOW = [['sqcos'], ['sqcos']]
+
+
+def _small_molecule():
+    """Two protons and three carbons, each carbon coupled to a proton, and its three isotopomers of one carbon."""
+
+    # The spin system; the first and third carbons are coupled by half a hertz
+    sys = {
+        'magnet': 11.7,
+        'isotopes': ['1H', '1H', '13C', '13C', '13C'],
+        'output': 'hush',
+        'enable': ['greedy'],
+        'tols': {'prox_cutoff': 4.0},
+    }
+    scalar = [[None] * 5 for _ in range(5)]
+    scalar[0][1] = 7.0
+    scalar[0][2] = 140.0
+    scalar[0][3] = 4.0
+    scalar[1][3] = 145.0
+    scalar[1][4] = 6.0
+    scalar[2][3] = 35.0
+    scalar[2][4] = 0.5
+    scalar[3][4] = 40.0
+    inter = {
+        'zeeman': {'scalar': [1.2, 3.4, 20.0, 45.0, 70.0]},
+        'coupling': {'scalar': scalar},
+        'coordinates': [[1.09, 0.0, 0.0], [-1.09, 1.54, 0.0], [0.0, 0.0, 0.0], [0.0, 1.54, 0.0], [0.0, 2.31, 1.33]],
+    }
+
+    # The parent and its isotopomers
+    spin_system = create(sys, inter)
+    return spin_system, dilute(spin_system, '13C')
+
+
+def _everything_reachable(value, path='isotopomer', found=None):
+    """The identity of every dictionary, list and value reachable from a spin system, by its path."""
+    found = {} if found is None else found
+    found[path] = id(value)
+    if isinstance(value, dict):
+        for key in value:
+            _everything_reachable(value[key], f'{path}[{key!r}]', found)
+    elif isinstance(value, list):
+        for number, element in enumerate(value):
+            _everything_reachable(element, f'{path}[{number}]', found)
+    return found
+
+
+def _straight_line(isotopomer, spin_system):
+    """The statements of the .m loop body for one isotopomer, on a deep copy of it and with no loop."""
+    subsystem = basis(copy.deepcopy(isotopomer), SMALL_BAS)
+    fid = liquid(subsystem, hsqc, SMALL_PARAMETERS, 'nmr')
+    fid_pos = apodisation(spin_system, fid['pos'], SMALL_WINDOW)
+    fid_neg = apodisation(spin_system, fid['neg'], SMALL_WINDOW)
+    f1_pos = np.fft.fftshift(np.fft.fft(fid_pos, SMALL_PARAMETERS['zerofill'][1], axis=0), axes=0)
+    f1_neg = np.fft.fftshift(np.fft.fft(fid_neg, SMALL_PARAMETERS['zerofill'][1], axis=0), axes=0)
+    return np.fft.fftshift(np.fft.fft(f1_pos + np.conj(f1_neg), SMALL_PARAMETERS['zerofill'][0], axis=1), axes=1)
+
+
+class TestTheIsotopomerIsTheItem:
+    """The loop hands the body one isotopomer's spin system, which goes to the one worker that runs it."""
+
+    def test_the_answer_is_the_straight_line_one_for_every_isotopomer(self):
+        spin_system, subsystems = _small_molecule()
+        assert len(subsystems) == 3
+        for isotopomer in subsystems:
+            out = isotopomer_states_pos_conj_neg(
+                isotopomer, SMALL_BAS, SMALL_PARAMETERS, spin_system, hsqc, SMALL_WINDOW
+            )
+            expected = _straight_line(isotopomer, spin_system)
+            assert np.any(expected != 0)
+            assert np.array_equal(out, expected)
+
+    def test_the_body_leaves_its_isotopomer_as_it_was(self):
+        """basis() writes the basis into the dictionary it is given, and its graphs and symmetry fields into two
+        dictionaries inside that one. The body hands it copies of the three, so the caller's isotopomer has the
+        same keys, the same objects and the same bytes afterwards, as a loop body's item must."""
+        spin_system, subsystems = _small_molecule()
+        isotopomer = subsystems[0]
+        before = _everything_reachable(isotopomer)
+        pickled_before = pickle.dumps(isotopomer)
+        isotopomer_states_pos_conj_neg(isotopomer, SMALL_BAS, SMALL_PARAMETERS, spin_system, hsqc, SMALL_WINDOW)
+        assert _everything_reachable(isotopomer) == before
+        assert pickle.dumps(isotopomer) == pickled_before
+
+    def test_basis_would_have_written_into_three_of_its_dictionaries(self):
+        """Guard on the premise: handed the isotopomer itself, basis() adds the basis to it, the symmetry fields to
+        its comp and the coupling graph to its inter, and replaces the proximity graph there. It writes nowhere
+        else, so copies of those three dictionaries are enough."""
+        _, subsystems = _small_molecule()
+        isotopomer = subsystems[0]
+        before = _everything_reachable(isotopomer)
+        basis(isotopomer, SMALL_BAS)
+        after = _everything_reachable(isotopomer)
+
+        # What is new, and what was replaced
+        added = {path for path in after if path not in before}
+        replaced = {path for path in before if after[path] != before[path]}
+        assert set(before) <= set(after)
+        assert "isotopomer['bas']" in added
+        assert {path for path in added if not path.startswith("isotopomer['bas']")} == {
+            "isotopomer['comp']['sym_group']",
+            "isotopomer['comp']['sym_spins']",
+            "isotopomer['comp']['sym_a1g_only']",
+            "isotopomer['inter']['conmatrix']",
+        }
+        assert replaced == {"isotopomer['inter']['proxmatrix']"}
+
+    @needs_a_pool
+    def test_the_pool_folds_to_the_serial_sum_and_the_isotopomers_stay_as_they_were(self):
+        """Each isotopomer is pickled to the worker that runs it, and the fold is in item order on both paths.
+        The two sums agree to rounding and not always to the bit: a worker computes on one thread and this
+        process on as many as it has processors."""
+        spin_system, subsystems = _small_molecule()
+        broadcast = (SMALL_BAS, SMALL_PARAMETERS, spin_system, hsqc, SMALL_WINDOW)
+        pickled_before = [pickle.dumps(isotopomer) for isotopomer in subsystems]
+        serial = parfor(
+            isotopomer_states_pos_conj_neg,
+            subsystems,
+            broadcast,
+            serial=True,
+            reduction=operator.add,
+            initial=np.zeros((32, 32), dtype=complex),
+        )
+        concurrent = parfor(
+            isotopomer_states_pos_conj_neg,
+            subsystems,
+            broadcast,
+            serial=False,
+            reduction=operator.add,
+            initial=np.zeros((32, 32), dtype=complex),
+        )
+        assert np.any(serial != 0)
+        np.testing.assert_allclose(concurrent, serial, rtol=0, atol=1e-9 * np.max(np.abs(serial)))
+        assert [pickle.dumps(isotopomer) for isotopomer in subsystems] == pickled_before

@@ -124,17 +124,17 @@ def test_the_protons_start_from_their_isotropic_values(handed_to_liquid):
 
 
 def test_the_initial_projections_match_the_matlab_capture(handed_to_liquid):
-    """answer(:,1) as MATLAB R2026a computed it from the .m.
+    """answer(:,1) as MATLAB R2025b computed it from the .m.
 
-    Read from the MATLAB parity capture file for this example, from the
-    instrumented .m whose equilibrium is rho_eq=equilibrium(spin_system).
-    The file is bulk and not tracked, so the three numbers are carried here.
-    They agree with the closed form above to 7e-12 and 3e-13 relative.
+    Read from a run of a copy of the .m that saves answer after liquid(),
+    whose equilibrium is rho_eq=equilibrium(spin_system). There answer(:,1)
+    equals parameters.coil'*parameters.rho0 exactly. The three numbers agree
+    with the closed form above to 4.4e-16 and 9.0e-16 relative.
     """
     spin_system, parameters = handed_to_liquid
     projections, _ = _initial_projections(spin_system, parameters)
 
-    matlab = [5.828509629701887e-06, 5.828509629701887e-06, 0.003836639055071994]
+    matlab = [5.8285096218585605e-06, 5.8285096218585605e-06, 0.003836639049864762]
     np.testing.assert_allclose(projections.real, matlab, rtol=1e-10, atol=0)
 
 

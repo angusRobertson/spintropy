@@ -86,7 +86,9 @@ def solid_effect_timedep_2():
 
     # Algorithmic options
     sys['disable'] = ['krylov']
-    # sys['enable'] = ['gpu']
+    sys['enable'] = ['zte']
+
+    # sys['enable'] = ['zte', 'gpu']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

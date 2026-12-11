@@ -35,6 +35,18 @@ that twice: by weak references to every slice operator and state that step()
 sees, which must be gone by the next slice, and by the traced peak of a
 state-only call, which must not grow with the number of slices.
 
+A duration and an amplitude table may have any shape. shaped_pulse_xy.m counts
+them with numel and reads element n of each, so a number is a pulse of one
+slice and a table of one amplitude, and a row, a column, a matrix or an N-d
+array is read down its columns, as MATLAB stores it. Its grumble asks
+isnumeric and isreal of the durations and isnumeric of each amplitude table,
+so booleans and text are refused. MATLAB R2025b ran the .m on 2026-11-27 on
+the one-proton system of toroid_proton() below, with every such shape and
+type: the tests compare the port with four of its final states, with the
+dense exponential of each slice, and for one slice with the closed form of
+the Bloch rotation, and check that what MATLAB refused is refused here, with
+the grumble's message.
+
 Coverage: SCOPE31-PARTIAL — this pins the specific behaviours described
 above. It is not full coverage of src/spintropy/kernel/pulses/shaped_pulse_xy.py.
 """
@@ -50,9 +62,10 @@ import numpy as np
 import pytest
 import scipy.linalg as sla
 import scipy.sparse as sps
+from scipy.sparse.linalg import norm as spnorm
 
 import spintropy.kernel.pulses.shaped_pulse_xy as spxy
-from spintropy import basis, create, operator, pauli, shaped_pulse_xy
+from spintropy import assume, basis, create, hamiltonian, operator, pauli, shaped_pulse_xy, state
 
 DIM = 8
 NSLICES = 4
@@ -644,3 +657,282 @@ class TestALongPulseKeepsNothingFromOneSliceToTheNext:
             generator = (drift + amplitudes[0][k] * controls[0] + amplitudes[1][k] * controls[1]).toarray()
             reference = sla.expm(-1j * generator * slice_durs[k]) @ reference
         assert np.linalg.norm(_dense(short_rho) - reference) <= 1e-10 * np.linalg.norm(reference)
+
+
+# ---------------------------------------------------------------------------
+# A duration and an amplitude table are what shaped_pulse_xy.m takes them to be.
+# ---------------------------------------------------------------------------
+
+# The amplitude tables of the MATLAB run, rad/s, one element more than its longest pulse has slices
+PROBE_AMP_X = 2 * np.pi * np.array([2e4, -1e4, 5e3, 1.5e4, -7e3])
+PROBE_AMP_Y = 2 * np.pi * np.array([2.5e4, 3e3, -1.2e4, 8e3, 1e4])
+
+# One slice as long as the toroid study's hard pulse, and four slices in row order and in a 2x2 matrix's column order
+ONE_SLICE_S = 3.74e-6
+ROW_ORDER_S = np.array([1e-6, 2e-6, 3e-6, 4e-6])
+MATRIX_S = np.array([[1e-6, 2e-6], [3e-6, 4e-6]])
+COLUMN_ORDER_S = np.array([1e-6, 3e-6, 2e-6, 4e-6])
+
+# Final states MATLAB R2025b gave on 2026-11-27 from toroid_proton()'s system: one slice of ONE_SLICE_S,
+# and the durations of MATRIX_S, with the first slices' amplitudes of PROBE_AMP_X and PROBE_AMP_Y
+# fmt: off
+MATLAB_ONE_SLICE = {
+    'expv-pwc': np.array([0, -0.38281998548098911 - 0.29480598922645396j, 0.73012093167166114,
+                          0.38281998548098911 - 0.29480598922645396j]),
+    'expv-pwl': np.array([0, -0.2309841421413158 - 0.07848733348908904j, 0.93860115550857171,
+                          0.2309841421413158 - 0.07848733348908904j]),
+}
+MATLAB_MATRIX_OF_DURATIONS = {
+    'expv-pwc': np.array([0, -0.18622674304530665 - 0.24776131170676305j, 0.89881470014245002,
+                          0.18622674304530665 - 0.24776131170676305j]),
+    'expv-pwl': np.array([0, -0.14508666866804246 - 0.14511798855558916j, 0.95696460537722028,
+                          0.14508666866804246 - 0.14511798855558916j]),
+}
+# fmt: on
+
+# The message shaped_pulse_xy.m's grumble gives for durations it refuses
+DURATIONS_REFUSED = 'slice_durs must be a vector of finite non-negative real numbers.'
+
+# Spellings of one slice of ONE_SLICE_S
+ONE_SLICE_SPELLINGS = {
+    'number': ONE_SLICE_S,
+    'numpy number': np.float64(ONE_SLICE_S),
+    'zero-dimensional array': np.array(ONE_SLICE_S),
+    'one-element array': np.array([ONE_SLICE_S]),
+    '1x1 array': np.array([[ONE_SLICE_S]]),
+    'list': [ONE_SLICE_S],
+    'sparse 1x1': sps.csr_matrix([[ONE_SLICE_S]]),
+}
+
+
+@pytest.fixture(scope='module')
+def toroid_proton():
+    """One proton at 14.1 T, 1.5 kHz off resonance, with Lx and Ly as controls, from the normalised Lz.
+
+    The system toroid_response_map builds, and the one MATLAB ran the .m on.
+    """
+
+    # The spin system and its basis
+    spin_system = create({'magnet': 14.1, 'isotopes': ['1H'], 'output': 'hush'}, {'zeeman': {'scalar': [0]}})
+    spin_system = basis(spin_system, {'formalism': 'sphten-liouv', 'approximation': 'none'})
+
+    # The normalised initial state, the drift and the controls
+    rho_z = state(spin_system, 'Lz', 0)
+    rho_z = rho_z / spnorm(rho_z)
+    H, _ = hamiltonian(assume(spin_system, 'nmr'))
+    drift = H + 2 * np.pi * 1.5e3 * operator(spin_system, 'Lz', 0)
+    controls = [operator(spin_system, 'Lx', 0), operator(spin_system, 'Ly', 0)]
+    return spin_system, drift, controls, rho_z
+
+
+def _probe_amplitudes(n_slices: int, method: str) -> list:
+    """The MATLAB run's amplitude tables for a pulse of n_slices slices, one point more for the two-point rule."""
+
+    n_points = n_slices + 1 if method[5:8] == 'pwl' else n_slices
+    return [PROBE_AMP_X[:n_points].copy(), PROBE_AMP_Y[:n_points].copy()]
+
+
+def _pulse_reference(toroid_proton, durations: np.ndarray, method: str) -> np.ndarray:
+    """The final state by the dense exponential of each slice, from the MATLAB run's amplitudes."""
+
+    _, drift, controls, rho_z = toroid_proton
+    amplitudes = _probe_amplitudes(durations.size, method)
+    return _ordered_product(method, _dense(drift), controls, amplitudes, durations) @ _dense(rho_z)
+
+
+def _scale_relative(observed, expected) -> float:
+    """max|observed - expected| over the larger of the two largest magnitudes."""
+
+    observed, expected = _dense(observed).ravel(), np.asarray(expected).ravel()
+    return float(np.max(np.abs(observed - expected)) / max(np.max(np.abs(observed)), np.max(np.abs(expected))))
+
+
+@pytest.mark.parametrize('spelling', sorted(ONE_SLICE_SPELLINGS))
+@pytest.mark.parametrize('method', METHODS)
+def test_a_number_is_a_pulse_of_one_slice(toroid_proton, method, spelling):
+    """A number, or any one-element array, is one slice: its state, a two-point trajectory and its propagator."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    durations = ONE_SLICE_SPELLINGS[spelling]
+
+    # Ask for everything a slice gives
+    amplitudes = _probe_amplitudes(1, method)
+    rho, traj, P = shaped_pulse_xy(
+        spin_system, drift, controls, amplitudes, durations, rho_z, method, return_traj=True, return_prop=True
+    )
+
+    # The state is the exponential of the one slice's generator acting on the initial state
+    reference = _pulse_reference(toroid_proton, np.array([ONE_SLICE_S]), method)
+    assert np.linalg.norm(_dense(rho) - reference) < 1e-12
+
+    # The trajectory is the initial state and the final one, and the propagator takes one to the other
+    assert len(traj) == 2
+    assert np.array_equal(_dense(traj[0]), _dense(rho_z))
+    assert np.array_equal(_dense(traj[1]), _dense(rho))
+    assert np.linalg.norm(_dense(P) @ _dense(rho_z) - reference) < 1e-9
+
+
+@pytest.mark.parametrize('method', ['expv-pwc', 'expv-pwl'])
+def test_the_one_slice_pulse_gives_matlabs_state(toroid_proton, method):
+    """The number 3.74e-6, as toroid_oc_optim.m hands it over, gives the state MATLAB R2025b gave."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    rho, _, _ = shaped_pulse_xy(spin_system, drift, controls, _probe_amplitudes(1, method), ONE_SLICE_S, rho_z, method)
+    assert _scale_relative(rho, MATLAB_ONE_SLICE[method]) < 1e-13
+
+
+@pytest.mark.parametrize('method', ['expv-pwc', 'expm-pwc', 'evol-pwc'])
+def test_the_one_slice_pulse_is_the_bloch_rotation(toroid_proton, method):
+    """Lz projection after the slice: n_z**2 + (1 - n_z**2) cos(|w| t), with w = (w_x, w_y, offset) in rad/s."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    rho, _, _ = shaped_pulse_xy(spin_system, drift, controls, _probe_amplitudes(1, method), ONE_SLICE_S, rho_z, method)
+
+    # The effective field of the slice, and the rotation about it
+    field = np.array([PROBE_AMP_X[0], PROBE_AMP_Y[0], 2 * np.pi * 1.5e3])
+    n_z = field[2] / np.linalg.norm(field)
+    expected = n_z**2 + (1 - n_z**2) * np.cos(np.linalg.norm(field) * ONE_SLICE_S)
+    projection = (_dense(rho_z).conj().T @ _dense(rho))[0, 0]
+    assert projection == pytest.approx(expected, rel=0, abs=1e-10)
+
+
+@pytest.mark.parametrize('method', METHODS)
+def test_a_matrix_of_durations_is_read_down_its_columns(toroid_proton, method):
+    """[[1, 2], [3, 4]] microseconds are the slices 1, 3, 2, 4, as MATLAB's slice_durs(n) reads them."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    amplitudes = _probe_amplitudes(4, method)
+
+    # The matrix, the same durations in column order, and in row order
+    from_matrix, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, MATRIX_S, rho_z, method)
+    from_columns, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, COLUMN_ORDER_S, rho_z, method)
+    from_rows, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, ROW_ORDER_S, rho_z, method)
+
+    # The matrix is its columns, to the bit, and a pulse in another order is another pulse
+    assert np.array_equal(_dense(from_matrix), _dense(from_columns))
+    assert np.linalg.norm(_dense(from_matrix) - _dense(from_rows)) > 1e-2
+    assert np.linalg.norm(_dense(from_matrix) - _pulse_reference(toroid_proton, COLUMN_ORDER_S, method)) < 1e-12
+
+    # The state is the one MATLAB gave
+    if method in MATLAB_MATRIX_OF_DURATIONS:
+        assert _scale_relative(from_matrix, MATLAB_MATRIX_OF_DURATIONS[method]) < 1e-13
+
+
+@pytest.mark.parametrize('shape', [(1, 4), (4, 1), (1, 2, 2)])
+@pytest.mark.parametrize('method', ['expv-pwc', 'expm-pwl', 'evol-pwc'])
+def test_a_row_a_column_and_an_nd_array_of_durations_are_read_in_linear_order(toroid_proton, method, shape):
+    """The four durations of ROW_ORDER_S in any shape give the bits of the one-dimensional array."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    amplitudes = _probe_amplitudes(4, method)
+    shaped = np.reshape(ROW_ORDER_S, shape, order='F')
+    from_shape, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, shaped, rho_z, method)
+    from_vector, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, ROW_ORDER_S, rho_z, method)
+    assert np.array_equal(_dense(from_shape), _dense(from_vector))
+
+
+@pytest.mark.parametrize('method', ['expv-pwc', 'expv-pwl', 'expm-pwc'])
+def test_sparse_durations_are_their_elements(toroid_proton, method):
+    """A SciPy sparse row of durations gives the bits of the dense one, as a sparse slice_durs does in MATLAB."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    amplitudes = _probe_amplitudes(4, method)
+    from_sparse, _, _ = shaped_pulse_xy(
+        spin_system, drift, controls, amplitudes, sps.csr_matrix(ROW_ORDER_S.reshape(1, 4)), rho_z, method
+    )
+    from_dense, _, _ = shaped_pulse_xy(spin_system, drift, controls, amplitudes, ROW_ORDER_S, rho_z, method)
+    assert np.array_equal(_dense(from_sparse), _dense(from_dense))
+
+
+def _amplitude_spellings(tables: list, method: str) -> dict:
+    """The MATLAB run's amplitude tables as numbers, columns, a matrix or an N-d array, and sparse rows."""
+
+    spellings = {'column': [table.reshape(-1, 1) for table in tables]}
+    spellings['sparse row'] = [sps.csr_matrix(table.reshape(1, -1)) for table in tables]
+    if tables[0].size % 2 == 0:
+        spellings['matrix'] = [np.reshape(table, (2, -1), order='F') for table in tables]
+    else:
+        spellings['n-d array'] = [np.reshape(table, (1, 1, -1), order='F') for table in tables]
+    if tables[0].size == 1:
+        spellings['number'] = [float(table[0]) for table in tables]
+        spellings['zero-dimensional array'] = [np.array(table[0]) for table in tables]
+    return spellings
+
+
+@pytest.mark.parametrize('n_slices', [1, 4])
+@pytest.mark.parametrize('method', METHODS)
+def test_an_amplitude_table_is_read_in_linear_order_whatever_its_shape(toroid_proton, method, n_slices):
+    """Every spelling of an amplitude table gives the bits of the one-dimensional table."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    durations = ROW_ORDER_S if n_slices == 4 else ONE_SLICE_S
+    tables = _probe_amplitudes(n_slices, method)
+    from_vectors, _, _ = shaped_pulse_xy(spin_system, drift, controls, tables, durations, rho_z, method)
+    for name, spelled in _amplitude_spellings(tables, method).items():
+        observed, _, _ = shaped_pulse_xy(spin_system, drift, controls, spelled, durations, rho_z, method)
+        assert np.array_equal(_dense(observed), _dense(from_vectors)), f'{method}: amplitude tables as {name}'
+
+
+@pytest.mark.parametrize(
+    'empty', [np.array([]), [], np.zeros((1, 0)), np.zeros((0, 1))], ids=['0', 'list', '1x0', '0x1']
+)
+@pytest.mark.parametrize('method', METHODS)
+def test_a_pulse_of_no_slices_returns_the_state_it_was_given(toroid_proton, method, empty):
+    """No durations, one amplitude for the two-point rule and none otherwise: the state comes back as it went in."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    rho, traj, _ = shaped_pulse_xy(
+        spin_system, drift, controls, _probe_amplitudes(0, method), empty, rho_z, method, return_traj=True
+    )
+    assert np.array_equal(_dense(rho), _dense(rho_z))
+    assert len(traj) == 1
+
+
+def test_a_python_integer_duration_is_the_double_it_stands_for(toroid_proton):
+    """One second written 1 and written 1.0 are the same pulse, as MATLAB's 1 is a double."""
+
+    # The drift and the amplitudes weakened, so that one second is a short pulse
+    spin_system, drift, controls, rho_z = toroid_proton
+    weak = [1e-5 * table for table in _probe_amplitudes(1, 'expv-pwc')]
+    from_integer, _, _ = shaped_pulse_xy(spin_system, 1e-5 * drift, controls, weak, 1, rho_z, 'expv-pwc')
+    from_float, _, _ = shaped_pulse_xy(spin_system, 1e-5 * drift, controls, weak, 1.0, rho_z, 'expv-pwc')
+    assert np.array_equal(_dense(from_integer), _dense(from_float))
+    assert np.linalg.norm(_dense(from_float) - _dense(rho_z)) > 1e-3
+
+
+# What MATLAB's grumble refused as slice_durs, in the port's spelling
+REFUSED_DURATIONS = {
+    'boolean': True,
+    'numpy boolean': np.True_,
+    'boolean array': np.array([True]),
+    'text': '1',
+    'complex': ONE_SLICE_S + 1e-7j,
+    'complex with no imaginary part': np.array([ONE_SLICE_S + 0j]),
+    'not a number': np.nan,
+    'infinite': np.inf,
+    'negative': -1e-6,
+    'array holding a nan': np.array([1e-6, np.nan]),
+    'nothing': None,
+}
+
+
+@pytest.mark.parametrize('name', sorted(REFUSED_DURATIONS))
+def test_durations_matlab_refuses_are_refused_with_its_message(toroid_proton, name):
+    """Booleans and text are not numeric, a complex array is not real, and durations are finite and not negative."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    with pytest.raises(ValueError, match=f'^{DURATIONS_REFUSED}$'):
+        shaped_pulse_xy(
+            spin_system, drift, controls, _probe_amplitudes(1, 'expv-pwc'), REFUSED_DURATIONS[name], rho_z, 'expv-pwc'
+        )
+
+
+@pytest.mark.parametrize(
+    'tables', [[np.ones(4, dtype=bool), np.zeros(4, dtype=bool)], ['aaaa', 'bbbb']], ids=['booleans', 'text']
+)
+def test_amplitude_tables_matlab_refuses_are_refused(toroid_proton, tables):
+    """MATLAB's grumble asks isnumeric of each amplitude table, which a boolean or a character table is not."""
+
+    spin_system, drift, controls, rho_z = toroid_proton
+    with pytest.raises(ValueError, match='^all elements of amplitudes list must be arrays.$'):
+        shaped_pulse_xy(spin_system, drift, controls, tables, ROW_ORDER_S, rho_z, 'expv-pwc')

@@ -340,10 +340,10 @@ def test_a_polyadic_run_gives_the_fid_of_the_default_run(spin_system, polyadic_s
 
 
 def test_a_polyadic_run_gives_matlabs_fid(polyadic_spin_system):
-    """MATLAB R2025b, psyche.m with sys.enable={'polyadic'} on this problem: sum of moduli 1.35728057255181."""
+    """MATLAB R2025b, psyche.m with sys.enable={'polyadic'} on this problem: sum of moduli 1.3572805735957667."""
     polyadic_fid = imaging(polyadic_spin_system, psyche, _imaging_parameters(polyadic_spin_system))
     assert polyadic_fid.shape == (NPOINTS[1], NPOINTS[0])
-    np.testing.assert_allclose(np.abs(polyadic_fid).sum(), 1.35728057255181, rtol=1e-10)
+    np.testing.assert_allclose(np.abs(polyadic_fid).sum(), 1.3572805735957667, rtol=1e-10)
 
 
 def test_none_computes_what_matlabs_empty_computes(spin_system):

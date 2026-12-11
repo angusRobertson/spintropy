@@ -46,7 +46,10 @@ here pin what that oracle cannot see: the Python-only translation hazards.
 
 Every MATLAB number quoted below was printed by MATLAB Spinach's
 ``g2spinach.m`` under MATLAB R2026a or, for an input that the element-count
-check or the wrapped ``spin()`` errors reach, under R2025b. The nitroxide
+check or the wrapped ``spin()`` errors reach, under R2025b. The three pinned
+tensor diagonals move with the magnetogyric ratios, so they were printed again
+under R2025b with the literature isotope table, and
+``tests/reference_data/spin_reference.json`` holds them. The nitroxide
 fixture is a real ``gparse`` parse of the log upstream's ENDOR
 example reads.
 """
@@ -55,10 +58,12 @@ from __future__ import annotations
 
 import copy
 import importlib
+import struct
 
 import numpy as np
 import pytest
 
+from _reference import load_reference
 from spintropy import g2spinach, gauss2mhz, gparse, oparse, spin
 from spintropy.demodata import demodata_path
 
@@ -82,12 +87,17 @@ _ONE_NITROGEN = {
 }
 
 #: What MATLAB's g2spinach.m returns on the diagonal of _ONE_NITROGEN's
-#: 14N -> 15N tensor, printed with %.17g
-_MATLAB_ONE_NITROGEN_15N = -1965607.0812814634
+#: 14N -> 15N tensor, printed with %.17g, with the magnetogyric ratios of the
+#: literature isotope table (-1965607.0812814634 with the table before it)
+_MATLAB_ONE_NITROGEN_15N = -1965610.2281986934
 
 #: What MATLAB's g2spinach.m returns on the diagonal of _ONE_NITROGEN's
-#: 15N -> 14N tensor, printed with %.17g
-_MATLAB_ONE_NITROGEN_15N_TO_14N = -998925.69832880807
+#: 15N -> 14N tensor, printed with %.17g, with the literature isotope table
+#: (-998925.69832880807 with the table before it)
+_MATLAB_ONE_NITROGEN_15N_TO_14N = -998924.09906134068
+
+#: The same three measurements and the two wrapped refusals, as MATLAB wrote them
+_MATLAB = load_reference('spin_reference')['g2spinach']
 
 
 @pytest.fixture(scope='module')
@@ -226,12 +236,60 @@ def test_a_source_isotope_without_spin_data_names_its_atom(isotopes: object) -> 
     assert refusal.traceback[-1].name == '_grumble'
 
 
-@pytest.mark.parametrize('message', ['stand-in failure', '14C - unknown isotope.'])
+def test_the_pinned_tensors_are_the_ones_matlab_wrote() -> None:
+    """The three diagonals above against the measurement file: equal bits, not equal digits."""
+    pinned = {
+        'one_nitrogen_14n_as_15n': _MATLAB_ONE_NITROGEN_15N,
+        'one_nitrogen_15n_as_14n': _MATLAB_ONE_NITROGEN_15N_TO_14N,
+        'empty_slot_beside_a_proton_as_2h': 215100.09303125771,
+    }
+    for label, value in pinned.items():
+        assert set(_MATLAB[label]['diag_hex']) == {struct.pack('>d', value).hex()}, label
+    assert _MATLAB['one_nitrogen_14n_as_15n']['isotopes'] == ['15N', 'E']
+    assert _MATLAB['one_nitrogen_15n_as_14n']['isotopes'] == ['14N', 'E']
+    assert _MATLAB['empty_slot_beside_a_proton_as_2h']['isotopes'] == ['2H', 'E']
+
+
+def test_the_wrapped_refusals_are_the_ones_matlab_gives() -> None:
+    """A source without a confirmed spin or a signed gamma, given as a mass number and as a string."""
+    assert _MATLAB['wrapped_unknown'] == (
+        'invalid HFC source isotope 99N at atom 2; check props.isotopes and props.symbols atom order.'
+    )
+    assert _MATLAB['wrapped_unavailable'] == (
+        'no spin data for HFC source isotope 210At at atom 2; check props.isotopes and props.symbols atom order.'
+    )
+    props = {
+        'symbols': ['H', 'Ce'],
+        'hfc': {'full': {'matrix': [None, np.eye(3)]}},
+        'isotopes': ['1H', '139Ce'],
+        'g_tensor': {'matrix': 2 * np.eye(3)},
+    }
+    with pytest.raises(ValueError) as refusal:
+        g2spinach(props, [['E', 'E'], ['Ce', '139Ce']], [0, 0], {'no_xyz': 1})
+    assert str(refusal.value) == _MATLAB['wrapped_unavailable_cell']
+    assert str(refusal.value) == (
+        'no spin data for HFC source isotope 139Ce at atom 2; check props.isotopes and props.symbols atom order.'
+    )
+    assert str(refusal.value.__cause__) == (
+        "139Ce - confirmed spin or signed magnetogyric ratio unavailable; inspect spin('table')."
+    )
+
+
+@pytest.mark.parametrize(
+    'message',
+    [
+        'stand-in failure',
+        '14C - unknown isotope.',
+        '14N - no data available in the current NMR literature.',
+        "14C - confirmed spin or signed magnetogyric ratio unavailable; inspect spin('table').",
+        "14N - confirmed spin or signed magnetogyric ratio unavailable; inspect spin('table')",
+    ],
+)
 def test_any_other_spin_error_is_rethrown_unchanged(message: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """MATLAB rethrows both from a stand-in spin.m: strcmp compares the whole message, source isotope included."""
+    """Only spin()'s two refusals of this very source isotope are reworded; the older table's wording is not one."""
     stand_in_error = ValueError(message)
 
-    def _failing_spin(name: str) -> tuple[int, float]:
+    def _failing_spin(name: str) -> tuple[int, float, None]:
         raise stand_in_error
 
     monkeypatch.setattr(importlib.import_module('spintropy.interfaces.g2spinach'), 'spin', _failing_spin)
@@ -479,7 +537,7 @@ def test_an_empty_selected_tensor_is_stored_as_none_and_purged_without_a_thresho
 
 
 def test_an_empty_slot_beside_a_printed_one_matches_matlab() -> None:
-    """MATLAB returns {'2H','E'} and 215100.04169421102 on the diagonal for this input."""
+    """MATLAB returns {'2H','E'} and 215100.09303125771 on the diagonal for this input."""
     props = {
         'symbols': ['N', 'H'],
         'hfc': {'full': {'matrix': [None, np.eye(3)]}},
@@ -489,7 +547,7 @@ def test_an_empty_slot_beside_a_printed_one_matches_matlab() -> None:
     options = {'no_xyz': 1, 'min_hfc': 1.0, 'purge': 'on'}
     sys, inter = g2spinach(props, [['E', 'E'], ['N', '15N'], ['H', '2H']], [0, 0, 0], options)
     assert sys['isotopes'] == ['2H', 'E']
-    np.testing.assert_array_equal(np.diag(inter['coupling']['matrix'][0][1]), 3 * [215100.04169421102])
+    np.testing.assert_array_equal(np.diag(inter['coupling']['matrix'][0][1]), 3 * [215100.09303125771])
 
 
 def test_an_empty_tensor_still_prints_the_free_electron_line(capsys: pytest.CaptureFixture[str]) -> None:

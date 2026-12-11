@@ -48,7 +48,7 @@ class TestDeuteration:
     """The .m's cell*double goes through Spinach's @cell/mtimes, entry by entry, along the row and the column."""
 
     def test_the_coupling_of_a_deuterated_spin_scales_by_the_gamma_ratio(self, three_proton_system, monkeypatch):
-        """On rna_noesy_theo's inputs in R2025b, GUA(1):H1's -95 Hz to its neighbour became -14.583076461181317."""
+        """On rna_noesy_theo's inputs in R2025b, GUA(1):H1's -95 Hz to its neighbour became -14.583079941664497."""
 
         def couplings(res_num, res_typ, atom_id, coords):
             return [[None, -95.0, None], [None, None, None], [None, None, None]]
@@ -57,7 +57,7 @@ class TestDeuteration:
         shift_file = three_proton_system(['1 H1 7.5', '1 H2 8.5', '1 H3 9.5'])
         sys_out, inter = nuclacid_module.nuclacid('x.pdb', shift_file, {'noshift': 'keep', 'deut_list': ['ADE:H1']})
         assert sys_out['isotopes'] == ['2H', '1H', '1H']
-        np.testing.assert_allclose(inter['coupling']['scalar'][0][1], -14.583076461181317, rtol=1e-15, atol=0)
+        np.testing.assert_allclose(inter['coupling']['scalar'][0][1], -14.583079941664497, rtol=1e-15, atol=0)
         assert inter['coupling']['scalar'][1][0] is None
 
     def test_a_coupling_in_the_column_scales_too(self, three_proton_system, monkeypatch):
@@ -69,7 +69,7 @@ class TestDeuteration:
         monkeypatch.setattr(nuclacid_module, 'guess_j_nuc', couplings)
         shift_file = three_proton_system(['1 H1 7.5', '1 H2 8.5', '1 H3 9.5'])
         _, inter = nuclacid_module.nuclacid('x.pdb', shift_file, {'noshift': 'keep', 'deut_list': ['ADE:H2']})
-        np.testing.assert_allclose(inter['coupling']['scalar'][0][1], -14.583076461181317, rtol=1e-15, atol=0)
+        np.testing.assert_allclose(inter['coupling']['scalar'][0][1], -14.583079941664497, rtol=1e-15, atol=0)
 
 
 class TestDeuterationOnTheShippedInputs:
@@ -86,7 +86,7 @@ class TestDeuterationOnTheShippedInputs:
         assert len(sys_out['isotopes']) == 357
         assert deuterated == [9, 23, 34, 129, 169, 181, 250, 311, 323]
         assert sys_out['labels'][8] == 'GUA(1):H1'
-        np.testing.assert_allclose(inter['coupling']['scalar'][8][7], -14.583076461181317, rtol=1e-15, atol=0)
+        np.testing.assert_allclose(inter['coupling']['scalar'][8][7], -14.583079941664497, rtol=1e-15, atol=0)
 
 
 class TestUnassignedSpinPlacement:

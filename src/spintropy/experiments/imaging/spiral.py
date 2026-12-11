@@ -109,7 +109,7 @@ def spiral(
     time_step = parameters['spiral_dur'] / parameters['spiral_npts']
 
     # Accumulate the k-space trajectory in cycles per metre
-    _, gam = spin(parameters['spins'][0])
+    _, gam, _ = spin(parameters['spins'][0])
     spiral_kx = (gam / (2 * np.pi)) * time_step * np.concatenate(([0.0], np.cumsum(spiral_x[:-1])))
     spiral_ky = (gam / (2 * np.pi)) * time_step * np.concatenate(([0.0], np.cumsum(spiral_y[:-1])))
 

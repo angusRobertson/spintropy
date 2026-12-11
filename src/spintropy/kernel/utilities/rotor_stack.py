@@ -78,7 +78,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from spintropy import hamiltonian, assume, frqoffset, carrier, wigner, fourdif, clean_up, rotframe, parfor
+from spintropy import hamiltonian, assume, frqoffset, carrier, wigner, fourdif, clean_up, rotframe, parfor, isnumeric
 
 
 def _rotor_stack_algorithm(n, H, Q, C, spin_system, parameters, rotor_phi, rotor_theta, rotor_phases):
@@ -163,6 +163,9 @@ def rotor_stack(spin_system: dict, parameters: dict, assumptions: str) -> tuple[
     # Check consistency
     _grumble(spin_system, parameters, assumptions)
 
+    # The rank counts the rotor phases, and may have arrived as a whole-number float
+    max_rank = int(parameters['max_rank'])
+
     # Apply the requested assumptions throughout the rotor and frame pipeline
     spin_system = assume(spin_system, assumptions)
 
@@ -178,7 +181,7 @@ def rotor_stack(spin_system: dict, parameters: dict, assumptions: str) -> tuple[
     rotor_theta = np.pi / 2 - rotor_theta_sph
 
     # Compute rotor angles
-    rotor_phases, _ = fourdif(2 * parameters['max_rank'] + 1, 1, compute_dm=False)
+    rotor_phases, _ = fourdif(spin_system, 2 * max_rank + 1, 1, compute_dm=False)
 
     # Get carrier operators
     C = [None] * len(parameters['rframes'])
@@ -186,7 +189,7 @@ def rotor_stack(spin_system: dict, parameters: dict, assumptions: str) -> tuple[
         C[n] = carrier(spin_system, parameters['rframes'][n][0])
 
     # Count the rotor phases
-    n_phases = 2 * parameters['max_rank'] + 1
+    n_phases = 2 * max_rank + 1
 
     # Build Liouvillian blocks
     L = parfor(
@@ -248,9 +251,15 @@ def _grumble(spin_system: dict, parameters: dict, assumptions: str) -> None:
     # Rotor rank
     if 'max_rank' not in parameters:
         raise ValueError("parameters['max_rank'] subfield must be present.")
-    mr = parameters['max_rank']
-    if not isinstance(mr, (int, np.integer)) or mr < 0:
-        raise ValueError("parameters['max_rank'] must be a non-negative integer.")
+    max_rank = parameters['max_rank']
+    # DIV: ecfeb3eb5cc31109dc27d5
+    if (
+        not isinstance(max_rank, (int, float, np.integer, np.floating))
+        or not isnumeric(max_rank)
+        or max_rank % 1 != 0
+        or max_rank < 0
+    ):
+        raise ValueError("parameters['max_rank'] must be a positive real integer.")
 
     # Initial orientation
     if 'orientation' not in parameters:

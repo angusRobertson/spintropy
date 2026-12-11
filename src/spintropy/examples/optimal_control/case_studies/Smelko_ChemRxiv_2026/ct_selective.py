@@ -64,7 +64,7 @@ def ct_selective():
 
     # 400 MHz magnet
     # DIV: 51da3de7f0c879ed8af300
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     sys = {'magnet': 2 * np.pi * 400e6 / gamma_1H}
     sys['isotopes'] = ['27Al']
 

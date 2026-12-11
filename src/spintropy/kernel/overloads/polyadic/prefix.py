@@ -59,7 +59,7 @@ def prefix(a: Polyadic | np.ndarray | sps.spmatrix | complex, p: Polyadic) -> Po
     Polyadic
         The modified Polyadic with prefix applied.
     """
-    from spintropy import Polyadic
+    from spintropy import Opium, Polyadic
     from spintropy.kernel.overloads.polyadic.size import size as psize
 
     # Check consistency
@@ -68,45 +68,38 @@ def prefix(a: Polyadic | np.ndarray | sps.spmatrix | complex, p: Polyadic) -> Po
 
     p = copy.deepcopy(p)
 
-    # Absorb the prefix
+    # Represent scalar prefix as a dimensioned scaled identity
     # DIV: a36c70bafd7e83a55c0437
-    if _takes_scalar_branch(a, p):
-        # Multiply the first core of each term
-        scalar = _scalar_value(a)
-        for n in range(len(p.cores)):
-            p.cores[n][0] = scalar * p.cores[n][0]
+    if not isinstance(a, Polyadic) and _is_scalar(a):
+        a = Opium(psize(p)[0], _dense_scalar(a))
 
-    else:
-        # Check the dimensions
-        a_shape = a.shape if hasattr(a, 'shape') else psize(a)
-        p_dims = psize(p)
-        if (a_shape[1] if hasattr(a_shape, '__len__') and len(a_shape) > 1 else a_shape) != p_dims[0]:
-            raise ValueError('matrix dimension mismatch.')
+    # Check the dimensions
+    if len(a.shape) != 2 or a.shape[1] != psize(p)[0]:
+        raise ValueError('matrix dimension mismatch.')
 
-        # Update prefix array
-        p.prefix = [a] + p.prefix
+    # Update prefix array, with a polyadic prefix as a copy of its own
+    # KEEP: 9ea45f3b1a5967b452e0a5
+    p.prefix = [copy.deepcopy(a) if isinstance(a, Polyadic) else a] + p.prefix
 
     return p
 
 
-def _takes_scalar_branch(a: object, p: Polyadic) -> bool:
-    """Return True for a number, or a one-element numeric array that the dimension check would refuse."""
-    from spintropy.kernel.overloads.polyadic.size import size as psize
+def _is_scalar(a: object) -> bool:
+    """Return True for a number, or a one-element array or sparse matrix."""
 
     if np.isscalar(a):
         return True
     if not isinstance(a, np.ndarray) and not sps.issparse(a):
         return False
-    if np.prod(a.shape) != 1:
-        return False
-    return a.ndim < 2 or psize(p)[0] != 1
+    return bool(np.prod(a.shape) == 1)
 
 
-def _scalar_value(x: object) -> object:
-    """Return the number that a one-element numeric array holds."""
+def _dense_scalar(x: object) -> object:
+    """A one-element array, a sparse one included, as a plain dense array, and a number as it is: the opium takes the
+    number a one-element array holds in the array's own data type, and refuses a logical one."""
 
     if sps.issparse(x):
-        return x.toarray().reshape(-1)[0].item()
+        return x.toarray()
     if isinstance(x, np.ndarray):
-        return x.reshape(-1)[0].item()
+        return np.asarray(x)
     return x

@@ -381,12 +381,12 @@ class TestTheReconstructionIsOnTheKSpaceTrajectory:
     def test_the_gyromagnetic_ratio_is_taken_and_not_the_multiplicity(self):
         """`gam=spin(parameters.spins{1})` takes MATLAB's FIRST output.
 
-        Spinach declares `[gamma,multiplicity]=spin(name)` and spintropy's
-        `spin` returns `(multiplicity, gamma)`, so a literal transcription of
-        that line binds `gam = 2`. This pins spiral.py's `_, gam = spin(...)`
-        against the value, not against the shape.
+        Spinach declares `[gamma,multiplicity,data]=spin(name)` and spintropy's
+        `spin` returns `(multiplicity, gamma, data)`, so a transcription of that
+        line that takes the first output binds `gam = 2`. This pins spiral.py's
+        `_, gam, _ = spin(...)` against the value, not against the shape.
         """
-        multiplicity, gamma = spin('1H')
+        multiplicity, gamma, _ = spin('1H')
         assert multiplicity == 2
         assert gamma > 2.6e8
 

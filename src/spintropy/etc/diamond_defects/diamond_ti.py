@@ -85,7 +85,7 @@ def diamond_ti(parameters: dict) -> tuple[dict, dict]:
         n_13c = int(np.asarray(parameters['n_13c']).item())
 
     # Set field-unit conversion constants
-    _, gamma_electron = spin('E')
+    _, gamma_electron, _ = spin('E')
     hz_per_mt = abs(gamma_electron) / (2 * np.pi) * 1e-3
 
     # Select the titanium centre

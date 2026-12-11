@@ -375,7 +375,7 @@ def b2spinach(inpath: str) -> dict:
 
     # Magnetogyric ratio of the observe nucleus
     # DIV: 0971e3fe8f9a63aad62095
-    _, bdata['gamma'] = spin(bdata['nucleus'])
+    _, bdata['gamma'], _ = spin(bdata['nucleus'])
 
     # Spectrometer frequency, MHz
     bdata['sfrq'] = bdata['acqus']['SFO1']

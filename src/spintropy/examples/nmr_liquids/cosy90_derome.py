@@ -49,7 +49,7 @@ def cosy90_derome():
     bas['approximation'] = 'none'
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Sequence parameters

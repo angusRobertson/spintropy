@@ -59,7 +59,9 @@ def plus(a: Polyadic | Opium | np.ndarray | sps.spmatrix, b: Polyadic | Opium | 
         The sum as a polyadic.
     """
     from spintropy import Polyadic
+    from spintropy.kernel.overloads.polyadic.polyadic import _number_as_matrix
     from spintropy.kernel.overloads.polyadic.simplify import simplify
+    from spintropy.kernel.overloads.polyadic.validate import validate
 
     # Check consistency
     _grumble(a, b)
@@ -72,29 +74,40 @@ def plus(a: Polyadic | Opium | np.ndarray | sps.spmatrix, b: Polyadic | Opium | 
 
     # Possible cases
     if not isinstance(a, Polyadic):
-        # Matrix + polyadic
+        # Matrix + polyadic, a number as the 1x1 matrix it is in MATLAB
+        # DIV: 449de5087aae6c1456911f
         if len(b.prefix) == 0 and len(b.suffix) == 0:
             c = copy.deepcopy(b)
-            c.cores = c.cores + [[a]]
+            c.cores = c.cores + [[_number_as_matrix(a)]]
+            c.core_dims = c.core_dims + [[None]]
+            c.core_adj = c.core_adj + [[None]]
         else:
             c = Polyadic([[a], [copy.deepcopy(b)]])
 
     elif not isinstance(b, Polyadic):
-        # Polyadic + matrix
+        # Polyadic + matrix, a number as the 1x1 matrix it is in MATLAB
+        # DIV: 449de5087aae6c1456911f
         if len(a.prefix) == 0 and len(a.suffix) == 0:
             c = copy.deepcopy(a)
-            c.cores = c.cores + [[b]]
+            c.cores = c.cores + [[_number_as_matrix(b)]]
+            c.core_dims = c.core_dims + [[None]]
+            c.core_adj = c.core_adj + [[None]]
         else:
             c = Polyadic([[copy.deepcopy(a)], [b]])
 
     else:
         # Polyadic + polyadic
         if len(a.prefix) == 0 and len(a.suffix) == 0 and len(b.prefix) == 0 and len(b.suffix) == 0:
-            c = Polyadic(copy.deepcopy(a.cores) + copy.deepcopy(b.cores))
+            c = copy.deepcopy(a)
+            b_copy = copy.deepcopy(b)
+            c.cores = c.cores + b_copy.cores
+            c.core_dims = c.core_dims + b_copy.core_dims
+            c.core_adj = c.core_adj + b_copy.core_adj
         else:
             c = Polyadic([[copy.deepcopy(a)], [copy.deepcopy(b)]])
 
-    # Simplify the result
+    # Validate the combined buffer and simplify
+    validate(c)
     c = simplify(c)
 
     return c
@@ -103,14 +116,17 @@ def plus(a: Polyadic | Opium | np.ndarray | sps.spmatrix, b: Polyadic | Opium | 
 def _get_nnz(obj: Polyadic | Opium | np.ndarray | sps.spmatrix | complex) -> int:
     """Get number of nonzeros for any numeric, Opium or Polyadic object."""
     from spintropy import Opium, Polyadic
+    from spintropy.kernel.overloads.polyadic.nnz import _sparse_nonzeros
     from spintropy.kernel.overloads.polyadic.nnz import nnz as pnnz
 
     if isinstance(obj, Polyadic):
         return pnnz(obj)
     if isinstance(obj, Opium):
         return obj.nnz()
+
+    # A sparse matrix counts its non-zero elements, not the entries SciPy stores
     if sps.issparse(obj):
-        return obj.nnz
+        return _sparse_nonzeros(obj)
     if isinstance(obj, np.ndarray):
         return int(np.count_nonzero(obj))
     if _is_single_number(obj):

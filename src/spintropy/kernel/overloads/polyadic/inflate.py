@@ -90,7 +90,7 @@ def inflate(p: Polyadic | np.ndarray | sps.spmatrix) -> np.ndarray | sps.spmatri
         Sparse matrix representation (or dense if prefixes/suffixes
         force it).
     """
-    from spintropy import Polyadic
+    from spintropy import Opium, Polyadic
 
     # If p is already a plain matrix (not a Polyadic), return as sparse
     if not isinstance(p, Polyadic):
@@ -107,6 +107,8 @@ def inflate(p: Polyadic | np.ndarray | sps.spmatrix) -> np.ndarray | sps.spmatri
     # Process nested polyadics in cores
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
+            if callable(p.cores[n][k]):
+                raise ValueError('function handle cores cannot be materialised.')
             if isinstance(p.cores[n][k], Polyadic):
                 p.cores[n][k] = inflate(p.cores[n][k])
     for n in range(len(p.prefix)):
@@ -166,5 +168,9 @@ def inflate(p: Polyadic | np.ndarray | sps.spmatrix) -> np.ndarray | sps.spmatri
     # Multiply by suffixes
     for n in range(len(p.suffix)):
         answer = answer @ p.suffix[n]
+
+    # Materialise a scaled identity produced by singleton affixes
+    if isinstance(answer, Opium):
+        answer = answer.to_sparse().tocsc()
 
     return answer

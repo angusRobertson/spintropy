@@ -137,16 +137,16 @@ from spintropy import mtimes_fallback
 from spintropy.kernel.backend import to_gpu, to_cpu, is_gpu, issparse_any
 
 
-def _evolution_final_algorithm(sub, spin_system, L_sub, rho_sub, projectors, nsubs, timestep, nsteps):
+def _evolution_final_algorithm(subspace, spin_system, nsubs, timestep, nsteps):
     """One subspace of a final state evolution."""
+
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, proj_loc = subspace
 
     # Inform the user
     report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    proj_loc = projectors[sub]
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
 
@@ -208,16 +208,16 @@ def _evolution_final_algorithm(sub, spin_system, L_sub, rho_sub, projectors, nsu
     return rho_coo.row, rho_coo.col, rho_coo.data
 
 
-def _evolution_total_algorithm(sub, spin_system, L_sub, rho_sub, coil_sub, nsubs):
+def _evolution_total_algorithm(subspace, spin_system, nsubs):
     """One subspace of a trajectory integral."""
+
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, coil_loc = subspace
 
     # Inform the user
     report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    coil_loc = coil_sub[sub]
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
     coil_loc = clean_up(spin_system, coil_loc, spin_system['tols']['zte_tol'])
@@ -243,16 +243,16 @@ def _evolution_total_algorithm(sub, spin_system, L_sub, rho_sub, coil_sub, nsubs
     return answer_loc
 
 
-def _evolution_trajectory_algorithm(sub, spin_system, L_sub, rho_sub, projectors, nsubs, timestep, nsteps):
+def _evolution_trajectory_algorithm(subspace, spin_system, nsubs, timestep, nsteps):
     """One subspace of a trajectory evolution."""
+
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, proj_loc = subspace
 
     # Inform the user
     report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    proj_loc = projectors[sub]
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
 
@@ -297,16 +297,16 @@ def _evolution_trajectory_algorithm(sub, spin_system, L_sub, rho_sub, projectors
     return traj_coo.row, traj_coo.col, traj_coo.data
 
 
-def _evolution_refocus_algorithm(sub, spin_system, L_sub, rho_sub, projectors, nsubs, timestep):
+def _evolution_refocus_algorithm(subspace, spin_system, nsubs, timestep):
     """One subspace of a refocusing evolution."""
+
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, proj_loc = subspace
 
     # Inform the user
     report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    proj_loc = projectors[sub]
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
 
@@ -358,16 +358,16 @@ def _evolution_refocus_algorithm(sub, spin_system, L_sub, rho_sub, projectors, n
     return rho_coo.row, rho_coo.col, rho_coo.data
 
 
-def _evolution_observable_algorithm(sub, spin_system, L_sub, rho_sub, coil_sub, nsubs, timestep, nsteps):
+def _evolution_observable_algorithm(subspace, spin_system, nsubs, timestep, nsteps):
     """One subspace of an observable evolution."""
+
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, coil_loc = subspace
 
     # Inform the user
     report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    coil_loc = coil_sub[sub]
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
     coil_loc = clean_up(spin_system, coil_loc, spin_system['tols']['zte_tol'])
@@ -414,16 +414,17 @@ def _evolution_observable_algorithm(sub, spin_system, L_sub, rho_sub, coil_sub, 
     return answer_loc
 
 
-def _evolution_multichannel_algorithm(sub, spin_system, L_sub, rho_sub, coil_sub, projectors, timestep, nsteps):
+def _evolution_multichannel_algorithm(subspace, spin_system, nsubs, timestep, nsteps):
     """One subspace of a multichannel evolution."""
 
-    # Inform the user
-    report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(len(projectors)) + '...')
+    # Grab the subspace number and local copies of its slices
+    sub, L_loc, rho_loc, coil_loc = subspace
 
-    # Grab local copies
-    L_loc = L_sub[sub]
-    rho_loc = rho_sub[sub]
-    coil_loc = coil_sub[sub]
+    # Inform the user
+    # DIV: c2bce8209defdc20d73371
+    report(spin_system, 'evolving subspace ' + num2str(sub + 1) + ' of ' + num2str(nsubs) + '...')
+
+    # Clean up the local copies
     L_loc = clean_up(spin_system, L_loc, spin_system['tols']['liouv_zero'])
     rho_loc = clean_up(spin_system, rho_loc, spin_system['tols']['zte_tol'])
     coil_loc = clean_up(spin_system, coil_loc, spin_system['tols']['zte_tol'])
@@ -578,10 +579,11 @@ def evolution(
                 rho_sub[sub] = _proj_fwd(projectors[sub], rho)
 
             # Loop in parallel over independent subspaces
+            # KEEP: d5333a07163090011bead8
             results = parfor(
                 _evolution_final_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, projectors, nsubs, timestep, nsteps),
+                list(zip(range(nsubs), L_sub, rho_sub, projectors, strict=True)),
+                (spin_system, nsubs, timestep, nsteps),
             )
 
             # Update the user
@@ -621,10 +623,11 @@ def evolution(
                 coil_sub[sub] = _proj_fwd(projectors[sub], coil)
 
             # Loop in parallel over independent subspaces, starting with zero
+            # KEEP: d5333a07163090011bead8
             answer = parfor(
                 _evolution_total_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, coil_sub, nsubs),
+                list(zip(range(nsubs), L_sub, rho_sub, coil_sub, strict=True)),
+                (spin_system, nsubs),
                 reduction=operator.add,
                 initial=0,
             )
@@ -648,10 +651,11 @@ def evolution(
                 rho_sub[sub] = _proj_fwd(projectors[sub], rho)
 
             # Loop in parallel over independent subspaces
+            # KEEP: d5333a07163090011bead8
             results = parfor(
                 _evolution_trajectory_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, projectors, nsubs, timestep, nsteps),
+                list(zip(range(nsubs), L_sub, rho_sub, projectors, strict=True)),
+                (spin_system, nsubs, timestep, nsteps),
             )
 
             # Update the user
@@ -683,10 +687,11 @@ def evolution(
                 rho_sub[sub] = _proj_fwd(projectors[sub], rho)
 
             # Loop in parallel over independent subspaces
+            # KEEP: d5333a07163090011bead8
             results = parfor(
                 _evolution_refocus_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, projectors, nsubs, timestep),
+                list(zip(range(nsubs), L_sub, rho_sub, projectors, strict=True)),
+                (spin_system, nsubs, timestep),
             )
 
             # Update the user
@@ -724,10 +729,11 @@ def evolution(
             answer = np.zeros((nsteps + 1, rho_ncols), dtype=complex)
 
             # Loop in parallel over independent subspaces
+            # KEEP: d5333a07163090011bead8
             answer = parfor(
                 _evolution_observable_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, coil_sub, nsubs, timestep, nsteps),
+                list(zip(range(nsubs), L_sub, rho_sub, coil_sub, strict=True)),
+                (spin_system, nsubs, timestep, nsteps),
                 reduction=operator.add,
                 initial=answer,
             )
@@ -756,10 +762,11 @@ def evolution(
                 answer = answer[:, :, 0]
 
             # Loop in parallel over independent subspaces
+            # KEEP: d5333a07163090011bead8
             answer = parfor(
                 _evolution_multichannel_algorithm,
-                range(nsubs),
-                (spin_system, L_sub, rho_sub, coil_sub, projectors, timestep, nsteps),
+                list(zip(range(nsubs), L_sub, rho_sub, coil_sub, strict=True)),
+                (spin_system, nsubs, timestep, nsteps),
                 reduction=operator.add,
                 initial=answer,
             )

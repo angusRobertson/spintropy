@@ -116,9 +116,6 @@ def state_spaces_2():
     bas['longitudinal'] = [['19F']]
     bas['projections'] = [1]
 
-    # Prevent automatic state dropout
-    sys['disable'] = ['zte']
-
     # GPU is useful here
     # sys['enable'] = ['gpu']
 

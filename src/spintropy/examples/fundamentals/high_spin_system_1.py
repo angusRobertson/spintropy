@@ -44,6 +44,9 @@ def high_spin_system_1():
     inter['coupling']['scalar'][2][3] = 50
     inter['coupling']['scalar'][3][3] = 0
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

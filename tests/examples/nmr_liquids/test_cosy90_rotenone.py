@@ -1,6 +1,6 @@
 """Tests for examples/nmr_liquids/cosy90_rotenone.py: the algorithmic options.
 
-The .m sets only `sys.enable={'greedy'}` and no proximity cutoff override, so
+The .m sets only `sys.enable={'zte','greedy'}` and no proximity cutoff override, so
 the tolerances take their defaults. `create()` is replaced by a recorder that
 stops the example there.
 
@@ -37,8 +37,8 @@ def test_the_example_sets_no_tolerance_override(system):
     assert 'tols' not in system
 
 
-def test_the_greedy_option_is_still_enabled(system):
-    assert system['enable'] == ['greedy']
+def test_zero_track_elimination_and_the_greedy_option_are_enabled(system):
+    assert system['enable'] == ['zte', 'greedy']
 
 
 def test_the_proximity_tolerance_is_the_m_s_safe_default_and_nothing_reads_it_for_this_system(monkeypatch):

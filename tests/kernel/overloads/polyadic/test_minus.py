@@ -11,7 +11,8 @@ and `M=reshape(1:16,4,4)`:
 
     P-speye(4)      -> polyadic, 2 terms, full = ref-eye(4)
     P-M             -> polyadic, 2 terms, full = ref-M
-    P-2             -> polyadic, 2 terms, second core -2, full = MATLAB_P_MINUS_2 below
+    P-2             -> at 2.13: polyadic, 2 terms, second core -2. From upstream ce0885fd on:
+                       error 'terms in the buffered sum have different dimensions.'
     P-opium(4,2)    -> polyadic, 2 terms, second core opium with coefficient -2
     P-0             -> polyadic, 1 term, full = ref
     P-speye(4)*0    -> polyadic, 1 term
@@ -32,14 +33,6 @@ from spintropy.kernel.overloads.polyadic.minus import minus
 SWAP = np.array([[0.0, 1.0], [1.0, 0.0]])
 REF = np.kron(np.eye(2), SWAP)
 M = np.arange(1.0, 17.0).reshape(4, 4, order='F')
-MATLAB_P_MINUS_2 = np.array(
-    [
-        [-2.0, -1.0, -2.0, -2.0],
-        [-1.0, -2.0, -2.0, -2.0],
-        [-2.0, -2.0, -2.0, -1.0],
-        [-2.0, -2.0, -1.0, -2.0],
-    ]
-)
 
 
 def _polyadic():
@@ -68,13 +61,10 @@ def test_a_dense_matrix_on_the_right():
 
 
 def test_a_number_on_the_right():
-    """`P-2`: a term that holds -2, which `full` adds to every element, as plus.m's `P+2` does."""
+    """`P-2` is refused, as plus.m's `P+2` is, unless the polyadic is 1 x 1."""
 
-    answer = minus(_polyadic(), 2)
-    assert isinstance(answer, Polyadic)
-    assert len(answer.cores) == 2
-    assert answer.cores[1][0] == -2
-    assert np.array_equal(full(answer), MATLAB_P_MINUS_2)
+    with pytest.raises(ValueError, match='terms in the buffered sum have different dimensions'):
+        minus(_polyadic(), 2)
 
 
 def test_an_opium_on_the_right():
@@ -87,9 +77,10 @@ def test_an_opium_on_the_right():
     assert np.array_equal(full(answer), REF - 2 * np.eye(4))
 
 
-@pytest.mark.parametrize('operand', [0, sps.csr_matrix((4, 4))], ids=['number', 'sparse'])
+@pytest.mark.parametrize('operand', [0, sps.eye(4, format='csr') * 0], ids=['number', 'sparse'])
 def test_a_zero_on_the_right_takes_the_shortcut(operand):
-    """`P-0` and `P-speye(4)*0` run plus.m's `nnz(b)==0` shortcut."""
+    """`P-0` and `P-speye(4)*0` run plus.m's `nnz(b)==0` shortcut. `speye(4)*0` keeps its four stored entries in
+    SciPy, where MATLAB stores none, and the shortcut counts non-zero elements."""
 
     answer = minus(_polyadic(), operand)
     assert isinstance(answer, Polyadic)
@@ -98,11 +89,10 @@ def test_a_zero_on_the_right_takes_the_shortcut(operand):
 
 
 def test_the_operator_reaches_it():
-    """`Polyadic.__sub__` routes `P - x` here, for a dense matrix, a sparse matrix and a number."""
+    """`Polyadic.__sub__` routes `P - x` here, for a dense matrix and a sparse matrix."""
 
     assert np.array_equal(full(_polyadic() - np.eye(4)), REF - np.eye(4))
     assert np.array_equal(full(_polyadic() - sps.eye(4, format='csr')), REF - np.eye(4))
-    assert np.array_equal(full(_polyadic() - 2), MATLAB_P_MINUS_2)
 
 
 def test_the_callers_operands_are_left_as_they_were():

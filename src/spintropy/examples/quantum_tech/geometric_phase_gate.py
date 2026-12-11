@@ -114,6 +114,9 @@ def geometric_phase_gate():
     bas['connectivity'] = 'full_tensors'
     bas['inter_level'] = [2, 3, 2]
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

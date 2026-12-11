@@ -47,7 +47,7 @@ def pa_strychnine():
     inter['tau_c'] = [200e-12]
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Spinach housekeeping

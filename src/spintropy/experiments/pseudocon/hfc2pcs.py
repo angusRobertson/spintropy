@@ -25,6 +25,10 @@ Outputs:
 Note: Gauss units are used for hyperfine couplings because they do
       not depend on the electron g-tensor.
 
+Note: the hyperfine tensor must be normalised per unpaired electron,
+      i.e. supplied in the convention where it enters the spin Hamil-
+      tonian as S*A*I; this is the convention returned by gparse
+
 Translated from hfc2pcs.m
 
 MATLAB implementation author(s):
@@ -72,22 +76,19 @@ def hfc2pcs(A: np.ndarray, chi: np.ndarray, isotope: str) -> tuple[float, np.nda
     # Check consistency
     _grumble(A, chi, isotope)
 
-    # Keep rank 2 to generate only the pseudocontact part
+    # Keep rank 2 of the hyperfine tensor to drop the contact part
     _, _, rank2 = mat2sphten(A)
     A = sphten2mat(0.0, np.zeros(3), rank2)
 
-    _, _, rank2 = mat2sphten(chi)
-    chi = sphten2mat(0.0, np.zeros(3), rank2)
-
     # Fundamental constants
-    _, gamma_n = spin(isotope)
+    _, gamma_n, _ = spin(isotope)
     hbar = 1.05457173e-34
     mu0 = 4 * np.pi * 1e-7
 
     # Collect fundamental constants
     C = 1e4 * gamma_n * hbar * mu0 / (4 * np.pi * (1e-10) ** 3)
 
-    # Compute the full paramagnetic shift tensor
+    # Compute the pseudocontact shift tensor
     pcs_tensor = 1e6 * (1.0 / (4 * np.pi)) * A @ chi / C
 
     # Compute the isotropic part

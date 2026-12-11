@@ -25,12 +25,13 @@ Python implementation author(s):
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import numpy as np
 import pytest
 
-from spintropy import acquire, doublerot, state
+from spintropy import acquire, doublerot, num2str, state
 from spintropy.tests.lib.test_close import test_close
 from spintropy.tests.lib.test_spin_system import test_spin_system
 from spintropy.tests.lib.test_true import test_true
@@ -104,3 +105,61 @@ def test_ctx_doublerot_acquire():
         np.all(np.isfinite(np.asarray(fid).ravel(order='F'))),
         'short double-rotor propagation should not produce NaN or Inf values',
     )
+
+    # Add finite relaxation to the representation-parity cases
+    inter['relaxation'] = ['t1_t2']
+    inter['equilibrium'] = 'zero'
+    inter['rlx_keep'] = 'secular'
+    inter['r1_rates'] = [13]
+    inter['r2_rates'] = [7]
+
+    # Compare full FIDs in both Liouville bases with unequal rotor ranks
+    for formalism in ['sphten-liouv', 'zeeman-liouv']:
+        bas['formalism'] = formalism
+        del bas['projections']
+        # DIV: cd01c2b2a3b15f535a8c61
+        inter_form = copy.deepcopy(inter)
+        if formalism == 'zeeman-liouv':
+            del inter_form['r1_rates']
+            del inter_form['r2_rates']
+            inter_form['relaxation'] = []
+        spin_system = test_spin_system(sys, inter_form, bas)
+        parameters['rho0'] = state(spin_system, 'L+', '1H')
+        parameters['coil'] = state(spin_system, 'L+', '1H')
+        parameters['rank_outer'] = 1
+        parameters['rank_inner'] = 2
+        parameters['npoints'] = 8
+        for grid in ['single_crystal', 'rep_2ang_100pts_oct']:
+            parameters['grid'] = grid
+            # DIV: e56cd1a080d2c1feec886b
+            for rates in np.array([[800.0, -800.0, 0.0], [2400.0, 1300.0, -1100.0]]).T:
+                parameters['rate_outer'] = rates[0]
+                parameters['rate_inner'] = rates[1]
+                spin_system['sys']['enable'] = []
+                reference = doublerot(spin_system, acquire, parameters, 'nmr')
+                spin_system['sys']['enable'] = ['polyadic']
+                observed = doublerot(spin_system, acquire, parameters, 'nmr')
+                label = formalism + '/' + grid + '/' + num2str(rates[0])
+                test_close(
+                    label,
+                    observed,
+                    reference,
+                    1e-8,
+                    1e-8,
+                    'signed rotor actions preserve the complete anisotropic FID',
+                )
+        parameters['grid'] = 'single_crystal'
+        parameters['rank_outer'] = 0
+        spin_system['sys']['enable'] = []
+        reference = doublerot(spin_system, acquire, parameters, 'nmr')
+        spin_system['sys']['enable'] = ['polyadic']
+        observed = doublerot(spin_system, acquire, parameters, 'nmr')
+        test_close(
+            'zero-rank rotor',
+            observed,
+            reference,
+            1e-8,
+            1e-8,
+            'a one-point rotor axis retains its zero derivative',
+        )
+        bas['projections'] = [+1]

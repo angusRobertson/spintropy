@@ -18,16 +18,15 @@ and does an fft2.
 
 Syntax:
 
-    spectrum_n = isotopomer_fid_1d(n, subsystems, bas, parameters,
+    spectrum_n = isotopomer_fid_1d(isotopomer, bas, parameters,
                                    spin_system, sequence, window)
 
 Parameters:
 
-    n           - index of the isotopomer in
-                  the subsystems list
-
-    subsystems  - isotopomer list returned
-                  by dilute()
+    isotopomer  - one isotopomer's spin system,
+                  an element of the list that
+                  dilute() returns; it is left
+                  as it was
 
     bas         - basis specification
 
@@ -61,17 +60,15 @@ from numpy.fft import fft, fftshift
 from spintropy import apodisation, basis, liquid
 
 
-def isotopomer_fid_1d(n, subsystems, bas, parameters, spin_system, sequence, window):
+def isotopomer_fid_1d(isotopomer, bas, parameters, spin_system, sequence, window):
     """
     One isotopomer's contribution to a one-dimensional spectrum.
 
     Parameters
     ----------
-    n : int
-        Index of the isotopomer in ``subsystems``.
-
-    subsystems : list
-        Isotopomer list returned by ``dilute()``.
+    isotopomer : dict
+        One isotopomer's spin system, an element of the list that
+        ``dilute()`` returns. It is left as it was.
 
     bas : dict
         Basis specification.
@@ -96,8 +93,12 @@ def isotopomer_fid_1d(n, subsystems, bas, parameters, spin_system, sequence, win
         This isotopomer's contribution to the spectrum.
     """
 
+    # Take the dictionaries that basis() writes into as this iteration's own
+    # KEEP: 274de302d29d59a89ab783
+    isotopomer_copy = {**isotopomer, 'comp': dict(isotopomer['comp']), 'inter': dict(isotopomer['inter'])}
+
     # Build the basis
-    subsystem = basis(subsystems[n], bas)
+    subsystem = basis(isotopomer_copy, bas)
 
     # Simulation
     fid = liquid(subsystem, sequence, parameters, 'nmr')

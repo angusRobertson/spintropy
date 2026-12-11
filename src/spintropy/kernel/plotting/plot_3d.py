@@ -116,16 +116,16 @@ def plot_3d(
     spins = parameters['spins']
 
     if axis_units == 'ppm':
-        _, gamma_f1 = spin(spins[0])
-        _, gamma_f2 = spin(spins[1])
-        _, gamma_f3 = spin(spins[2])
+        _, gamma_f1, _ = spin(spins[0])
+        _, gamma_f2, _ = spin(spins[1])
+        _, gamma_f3, _ = spin(spins[2])
         axis_f1 = 1e6 * (2 * np.pi) * axis_f1 / (gamma_f1 * magnet)
         axis_f2 = 1e6 * (2 * np.pi) * axis_f2 / (gamma_f2 * magnet)
         axis_f3 = 1e6 * (2 * np.pi) * axis_f3 / (gamma_f3 * magnet)
         axis_label = 'ch. shift / ppm'
 
     elif axis_units == 'Gauss':
-        _, gamma_e = spin('E')
+        _, gamma_e, _ = spin('E')
         axis_f1 = 10000 * (magnet - 2 * np.pi * axis_f1 / gamma_e)
         axis_f2 = 10000 * (magnet - 2 * np.pi * axis_f2 / gamma_e)
         axis_f3 = 10000 * (magnet - 2 * np.pi * axis_f3 / gamma_e)

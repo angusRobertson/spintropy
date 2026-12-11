@@ -87,7 +87,7 @@ def ngridpts(
     worst_case_grad = np.sum(np.abs(np.asarray(grad_amps) * np.asarray(grad_durs)))
 
     # Compute the spatial frequency of the worst-case spiral
-    _, gamma = spin(isotope)
+    _, gamma, _ = spin(isotope)
     worst_case_freq = abs(max_coh_order * gamma * worst_case_grad)
 
     # Determine the minimum number of points required

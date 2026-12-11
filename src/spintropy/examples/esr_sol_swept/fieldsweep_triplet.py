@@ -70,7 +70,7 @@ def fieldsweep_triplet():
     parameters['rspt_order'] = np.inf
 
     # Zeeman tensor into Hz/Tesla
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     Z = -gamma_e * inter['zeeman']['matrix'][0] / (2 * np.pi * 2.00231930436256)
 
     # Orientation- and field-dependent initial condition

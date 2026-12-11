@@ -1,10 +1,12 @@
 """Tests for examples/nmr_solids/mas_powder_trp_fplanck.py (SCOPE31-PARTIAL).
 
 `mas_powder_trp_fplanck.m` builds the tryptophan spin system twice, once for
-each molecule of the unit cell, and asks for GPU arithmetic in the second only:
+each molecule of the unit cell. Both ask for zero-track elimination, and the
+second alone for GPU arithmetic:
 
-    % sys.enable={'gpu'};       first molecule, a comment
-    sys.enable={'gpu'};         second molecule, live
+    sys.enable={'zte'};             first molecule, live
+    % sys.enable={'zte','gpu'};     first molecule, a comment
+    sys.enable={'zte','gpu'};       second molecule, live
 
 The example asks where the `.m` asks. `create()` then either finds a device and
 makes the GPU backend the process's, or reports that it found none and takes
@@ -34,8 +36,8 @@ from spintropy import create
 from spintropy.examples.nmr_solids import mas_powder_trp_fplanck as module
 from spintropy.kernel.backend import backend_is_gpu
 
-# The live `sys.enable` of each molecule in mas_powder_trp_fplanck.m; None where the .m sets none
-MATLAB_ENABLE = [None, ['gpu']]
+# The live `sys.enable` of each molecule in mas_powder_trp_fplanck.m
+MATLAB_ENABLE = [['zte'], ['zte', 'gpu']]
 
 
 @pytest.fixture(scope='module')
@@ -120,13 +122,15 @@ def test_the_example_builds_one_spin_system_for_each_molecule(recorded):
 
 
 def test_the_first_molecule_does_not_ask_for_the_gpu(recorded):
-    """The first molecule's `% sys.enable={'gpu'};` is a comment, so its system has no `enable` at all."""
-    assert MATLAB_ENABLE[0] is None
-    assert 'enable' not in recorded['creates'][0]['sys']
+    """The first molecule's `% sys.enable={'zte','gpu'};` is a comment, so its system asks for `'zte'` alone."""
+    assert MATLAB_ENABLE[0] == ['zte']
+    assert recorded['creates'][0]['sys']['enable'] == MATLAB_ENABLE[0]
+    assert 'gpu' not in recorded['creates'][0]['sys']['enable']
 
 
 def test_the_second_molecule_asks_for_the_gpu(recorded):
-    """The second molecule's `sys.enable={'gpu'};` is live, so its system asks for GPU arithmetic and nothing else."""
+    """The second molecule's `sys.enable={'zte','gpu'};` is live, so its system asks for GPU arithmetic as well."""
+    assert MATLAB_ENABLE[1] == ['zte', 'gpu']
     assert recorded['creates'][1]['sys']['enable'] == MATLAB_ENABLE[1]
 
 
@@ -136,9 +140,9 @@ def test_each_simulation_runs_on_the_spin_system_of_its_own_molecule(recorded):
 
 
 def test_the_two_molecules_differ_in_nothing_else_create_is_told(recorded):
-    """Both blocks set the same magnet and the same tolerances; only `enable` separates the two `sys`."""
+    """Both blocks set the same magnet and the same tolerances; only `'gpu'` in `enable` separates the two `sys`."""
     first, second = (dict(call['sys']) for call in recorded['creates'])
-    second.pop('enable')
+    assert [switch for switch in second.pop('enable') if switch != 'gpu'] == first.pop('enable')
     assert _same(first, second)
     assert first['magnet'] == 9.4
     assert first['tols'] == {'inter_cutoff': 5.0, 'prox_cutoff': 4.0}
@@ -148,19 +152,19 @@ def test_with_no_device_the_second_spin_system_is_the_one_built_without_the_requ
     """create() reports that no device was found and takes `'gpu'` out, as create.m does.
 
     What is left is, value for value and apart from the job identifier, the
-    spin system the same inputs give with no `enable` set. Every later call
-    reads that object, so no number of a CPU run can move.
+    spin system the same inputs give with `'zte'` alone in `enable`. Every later
+    call reads that object, so no number of a CPU run can move.
     """
     asked = recorded['creates'][1]
-    assert asked['sys']['enable'] == ['gpu']
-    unasked = {key: value for key, value in asked['sys'].items() if key != 'enable'}
+    assert asked['sys']['enable'] == ['zte', 'gpu']
+    unasked = {**asked['sys'], 'enable': ['zte']}
 
     with_request = _create_with_no_device(asked['sys'], asked['inter'], monkeypatch)
     without_request = _create_with_no_device(unasked, asked['inter'], monkeypatch)
     rebuilt = _create_with_no_device(unasked, asked['inter'], monkeypatch)
     clock_fields = _clock_fields(without_request, rebuilt)
 
-    assert with_request['sys']['enable'] == []
+    assert with_request['sys']['enable'] == ['zte']
     assert 'gpu_info' not in with_request['sys']
     assert not backend_is_gpu()
     assert len(clock_fields) <= 1
@@ -171,6 +175,6 @@ def test_the_comparison_sees_a_request_that_was_kept(recorded, monkeypatch):
     """The comparison above is not vacuous: a spin system that still asked would differ."""
     asked = recorded['creates'][1]
     built = _create_with_no_device(asked['sys'], asked['inter'], monkeypatch)
-    still_asking = {**built, 'sys': {**built['sys'], 'enable': ['gpu']}}
+    still_asking = {**built, 'sys': {**built['sys'], 'enable': ['zte', 'gpu']}}
     assert not _same(built, still_asking)
     assert _same(built, copy.deepcopy(built))

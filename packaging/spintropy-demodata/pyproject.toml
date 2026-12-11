@@ -8,7 +8,7 @@ build-backend = "hatchling.build"
 # single name to install, and so that adding a fifth group later is a change
 # here rather than in everyone's requirements file.
 name = "spintropy-demodata"
-version = "2.13.0"
+version = "2.13.1"
 description = "Spintropy demonstration data — all groups (metapackage)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,10 +24,10 @@ classifiers = [
 # Pinned exactly. These four are cut from one source tree at one moment and an
 # example reads across them, so a mixed set is a configuration nobody tested.
 dependencies = [
-    "spintropy-demodata-systems==2.13.0",
-    "spintropy-demodata-gaussian==2.13.0",
-    "spintropy-demodata-spectra==2.13.0",
-    "spintropy-demodata-trajectories==2.13.0",
+    "spintropy-demodata-systems==2.13.1",
+    "spintropy-demodata-gaussian==2.13.1",
+    "spintropy-demodata-spectra==2.13.1",
+    "spintropy-demodata-trajectories==2.13.1",
 ]
 
 [project.urls]

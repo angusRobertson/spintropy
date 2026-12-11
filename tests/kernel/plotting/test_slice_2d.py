@@ -1,24 +1,34 @@
-"""Click-outside-the-grid tests for src/spintropy/kernel/plotting/slice_2d.py.
+"""Click tests for src/spintropy/kernel/plotting/slice_2d.py: the two traces, and one-element fields.
 
 slice_2d.m computes the two traces of a click with
 
     S_int=griddedInterpolant(F1,F2,transpose(S),'spline');
-    trace_f1=S_int(ones(size(f2))*x,f2);
-    trace_f2=S_int(f1,ones(size(f1))*y);
+    trace_f1=transpose(S_int({x,f2}));
+    trace_f2=S_int({f1,y});
 
-griddedInterpolant extrapolates with its method when no extrapolation method is named,
+which, until upstream's d7b1b602 (#683), read `trace_f1=S_int(ones(size(f2))*x,f2)` and
+`trace_f2=S_int(f1,ones(size(f1))*y)`: the same interpolant at the same points, asked for point by
+point. griddedInterpolant extrapolates with its method when no extrapolation method is named,
 so a click beyond the data gives the spline's continuation.
 
 Ground truth from MATLAB R2025b, by building the same interpolant on the
-spectrum of _spectrum() below with no figure drawn. slice_2d agrees to 3.0e-13 relative
-on these traces, which sizes RTOL.
+spectrum of _spectrum() below with no figure drawn, with the point-by-point form. slice_2d
+agrees to 3.0e-13 relative on these traces, which sizes RTOL.
 
 slice_2d.m doubles a one-element offset or sweep when isscalar is true, which it is for any
 1 x 1, and its grumble counts with numel. slice_2d counts the elements the same way, so a
-0-d array and a 1 x 1 array are each one element.
+0-d array and a 1 x 1 array are each one element. Since d7b1b602 it doubles a one-element
+zerofill too. Without that doubling slice_2d drew the contour panel of a homonuclear spectrum
+given one point count and then failed at the first click, where the count of each trace is read.
 
-Coverage: SCOPE31-PARTIAL -- this pins the two traces of a click and the count of the offset
-and the sweep. The rest of the grumbler and the plotting of the traces are not covered here.
+The traces of a one-count click are checked against an identity that needs no MATLAB: on a
+spectrum that is linear in both indices the spline is the spectrum itself, so in 'points' units
+a click at (x, y) must return row x for F1 and column y for F2, which is what upstream's own
+test asserts for a click at (3, 2).
+
+Coverage: SCOPE31-PARTIAL -- this pins the two traces of a click and the count of the offset,
+the sweep and the zerofill. The rest of the grumbler and the plotting of the traces are not
+covered here.
 """
 
 from __future__ import annotations
@@ -143,6 +153,68 @@ def test_one_element_of_either_field_draws_what_the_number_draws(form):
         assert drawn['x'] == expected['x']
         assert drawn['y'] == expected['y']
         assert drawn['sweep'] == [1000.0, 1000.0]
+
+
+def _click_homonuclear(zerofill, x: float, y: float) -> tuple[np.ndarray, np.ndarray]:
+    """Draw an 8 x 8 spectrum that is linear in both indices with one working spin, in points, and click once.
+
+    The click is given its data coordinates exactly, as a stand-in for ginput returns them, so that the
+    traces are the interpolant's at (x, y) and not at the nearest pixel.
+    """
+    spin_system = {'sys': {'output': 'hush', 'disable': []}, 'inter': {'magnet': 14.1}, 'comp': {'isotopes': ['1H']}}
+    parameters = {'spins': ['1H'], 'offset': 0, 'sweep': 1000, 'zerofill': zerofill, 'axis_units': 'points'}
+    slice_2d(spin_system, _linear_spectrum(), parameters, 4, [0.1, 0.8, 0.1, 0.8], 1, 32, 2, 'positive')
+    figure = plt.gcf()
+    contour_axes, trace_f1_axes, trace_f2_axes = figure.axes[:3]
+    figure.canvas.draw()
+    pixel_x, pixel_y = contour_axes.transData.transform((x, y))
+    click = MouseEvent('button_press_event', figure.canvas, pixel_x, pixel_y, 1)
+    assert click.inaxes is contour_axes
+    click.xdata, click.ydata = x, y
+    figure.canvas.callbacks.process('button_press_event', click)
+    (line_f1,) = trace_f1_axes.lines
+    (line_f2,) = trace_f2_axes.lines
+    return np.asarray(line_f1.get_ydata()), np.asarray(line_f2.get_ydata())
+
+
+def _linear_spectrum() -> np.ndarray:
+    """reshape(1:64,8,8): element (r, c), counted from one, is r + 8*(c - 1), so no row equals a column."""
+    return np.arange(1.0, 65.0).reshape((8, 8), order='F')
+
+
+# Every form of one point count that MATLAB's isscalar answers true for
+ONE_COUNT_FORMS = {
+    'int': 8,
+    'numpy-int': np.int64(8),
+    'float': 8.0,
+    'list-of-one': [8],
+    'one-element-array': np.array([8]),
+    '0-d-array': np.array(8),
+    '1x1-array': np.array([[8]]),
+}
+
+
+@pytest.mark.parametrize('form', list(ONE_COUNT_FORMS))
+def test_one_point_count_gives_the_row_and_the_column_of_the_click(form):
+    """A click at (3, 6) in points: F1 is row three and F2 is column six of the linear spectrum, eight points each.
+
+    The spline of data linear in each index is that data, so the expected traces are the spectrum's own elements.
+    The largest is 64, and the tolerance is twelve digits of it.
+    """
+    trace_f1, trace_f2 = _click_homonuclear(ONE_COUNT_FORMS[form], 3.0, 6.0)
+    spectrum = _linear_spectrum()
+    assert trace_f1.shape == (8,) and trace_f2.shape == (8,)
+    np.testing.assert_allclose(trace_f1, spectrum[2, :], rtol=0, atol=64e-12)
+    np.testing.assert_allclose(trace_f2, spectrum[:, 5], rtol=0, atol=64e-12)
+
+
+@pytest.mark.parametrize('form', list(ONE_COUNT_FORMS))
+def test_one_point_count_draws_the_traces_two_equal_counts_draw(form):
+    """isscalar is true for any 1 x 1, so slice_2d.m doubles each form into the pair, and the pair's traces follow."""
+    expected_f1, expected_f2 = _click_homonuclear([8, 8], 2.5, 7.25)
+    trace_f1, trace_f2 = _click_homonuclear(ONE_COUNT_FORMS[form], 2.5, 7.25)
+    np.testing.assert_array_equal(trace_f1, expected_f1)
+    np.testing.assert_array_equal(trace_f2, expected_f2)
 
 
 @pytest.mark.parametrize('count', [0, 3, 4])

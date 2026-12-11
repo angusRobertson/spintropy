@@ -21,7 +21,10 @@ https://spindynamics.org/wiki/index.php?title=polyadic/transpose.m
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+import functools
 
 import numpy as np
 import scipy.sparse as sps
@@ -49,7 +52,14 @@ def transpose(p: Polyadic) -> Polyadic:
     # Transpose every core
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
-            p.cores[n][k] = _transpose(p.cores[n][k])
+            if callable(p.cores[n][k]):
+                action = p.cores[n][k]
+                adjoint = p.core_adj[n][k]
+                p.cores[n][k] = _conjugated_action(adjoint)
+                p.core_adj[n][k] = _conjugated_action(action)
+                p.core_dims[n][k] = p.core_dims[n][k][::-1]
+            else:
+                p.cores[n][k] = _transpose(p.cores[n][k])
 
     # Process prefix and suffix: swap and transpose
     new_prefix = list(reversed(p.suffix))
@@ -62,6 +72,18 @@ def transpose(p: Polyadic) -> Polyadic:
     p.suffix = new_suffix
 
     return p
+
+
+def _conjugated_action(action: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """The action x -> conj(action(conj(x))) of an implicit core."""
+
+    # KEEP: 04545f3c1adaa115552372
+    return functools.partial(_apply_conjugated, action)
+
+
+def _apply_conjugated(action: Callable[[Any], Any], x: Any) -> Any:
+    """Conjugate the operand, apply the action, conjugate the result."""
+    return action(x.conj()).conj()
 
 
 def _transpose(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> np.ndarray | sps.spmatrix | Polyadic | complex:

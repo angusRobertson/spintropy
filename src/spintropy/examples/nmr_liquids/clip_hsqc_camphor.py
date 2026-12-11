@@ -64,7 +64,7 @@ def clip_hsqc_camphor():
     bas['prox_level'] = 1
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Sequence parameters
@@ -87,10 +87,11 @@ def clip_hsqc_camphor():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 1c98904ad467de0357490a
     spectrum = parfor(
         isotopomer_states_pos_conj_neg,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, clip_hsqc, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, clip_hsqc, [['sqcos'], ['sqcos']]),
         reduction=operator.add,
         initial=spectrum,
     )

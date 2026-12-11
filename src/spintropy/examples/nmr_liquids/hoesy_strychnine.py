@@ -52,7 +52,7 @@ def hoesy_strychnine():
     inter['temperature'] = 298
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 5.0, 'inter_cutoff': 2.0}
 
     # Spinach housekeeping
@@ -77,10 +77,11 @@ def hoesy_strychnine():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: f9b31429a506d8ea353505
     spectrum = parfor(
         isotopomer_states_cos_minus_sin,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hoesy, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, hoesy, [['sqcos'], ['sqcos']]),
         reduction=operator.add,
         initial=spectrum,
     )

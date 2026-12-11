@@ -169,7 +169,7 @@ def test_a_realistic_pencil_gives_what_matlab_gives():
     )
     np.testing.assert_allclose(transitions['tf'], [0.306998525588314], rtol=1e-10)
     np.testing.assert_allclose(transitions['tm'], [0.499983098401089], rtol=1e-10)
-    np.testing.assert_allclose(transitions['tj'], [1.00055607025659], rtol=1e-10)
+    np.testing.assert_allclose(transitions['tj'], [1.00055606889855], rtol=1e-10)
 
 
 def test_a_huge_positive_definite_pencil_is_pruned_as_matlab_prunes_it():
@@ -256,7 +256,7 @@ def test_a_positive_definite_pencil_loses_only_the_column_below_the_norm_limit(H
     transitions = _transitions_at_unit_left_matrix_1e16(Hz, Hmw)
     np.testing.assert_allclose(transitions['tf'], [10.0], rtol=1e-12)
     np.testing.assert_allclose(transitions['tm'], [0.5], rtol=1e-12)
-    np.testing.assert_allclose(transitions['tj'], [0.000176085963023], rtol=1e-11)
+    np.testing.assert_allclose(transitions['tj'], [0.000176085962784], rtol=1e-11)
 
 
 def test_an_indefinite_pencil_at_the_same_scale_loses_neither_column():
@@ -264,7 +264,7 @@ def test_an_indefinite_pencil_at_the_same_scale_loses_neither_column():
     transitions = _transitions_at_unit_left_matrix_1e16(np.diag([1e15, -1e16]), np.array([[1.0], [1.0]]) / np.sqrt(2))
     np.testing.assert_allclose(transitions['tf'], [-1.0, 10.0], rtol=1e-12)
     np.testing.assert_allclose(transitions['tm'], [0.5, 0.5], rtol=1e-12)
-    np.testing.assert_allclose(transitions['tj'], [1.76085963023e-05, 0.000176085963023], rtol=1e-11)
+    np.testing.assert_allclose(transitions['tj'], [1.76085962784e-05, 0.000176085962784], rtol=1e-11)
 
 
 def test_off_the_cholesky_path_the_largest_element_is_read_as_a_sum_of_moduli_and_not_as_a_modulus():

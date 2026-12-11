@@ -97,7 +97,7 @@ def plot_uf(spin_system: dict, spectrum_uf: np.ndarray, parameters: dict) -> Non
     )
 
     # Get the magnetogyric ratio, rad/(s*T)
-    _, gamma = spin(parameters['spins'][0])
+    _, gamma, _ = spin(parameters['spins'][0])
 
     # Get kmax (maximal k-value), m^-1
     k_max = gamma * parameters['Ga'] * Ta / (2.0 * np.pi)
@@ -131,8 +131,8 @@ def plot_uf(spin_system: dict, spectrum_uf: np.ndarray, parameters: dict) -> Non
 
     # Get the units
     if parameters['axis_units'] == 'ppm':
-        _, gamma1 = spin(parameters['spins'][0])
-        _, gamma2 = spin(parameters['spins'][1])
+        _, gamma1, _ = spin(parameters['spins'][0])
+        _, gamma2, _ = spin(parameters['spins'][1])
         axis_f1 = 1e6 * (2.0 * np.pi) * axis_f1 / (gamma1 * spin_system['inter']['magnet'])
         axis_f2 = 1e6 * (2.0 * np.pi) * axis_f2 / (gamma2 * spin_system['inter']['magnet'])
 

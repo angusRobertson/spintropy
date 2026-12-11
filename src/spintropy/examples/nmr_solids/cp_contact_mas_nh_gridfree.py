@@ -54,7 +54,8 @@ def cp_contact_mas_nh_gridfree():
     # Basis set
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
 
-    # This needs a GPU
+    # Optional GPU arithmetic
+
     # sys['enable'] = ['gpu']
 
     # Spinach housekeeping

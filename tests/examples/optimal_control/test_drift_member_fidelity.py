@@ -30,7 +30,8 @@ The load-bearing claims:
 - the broadcast the example builds pickles too;
 - `control['operators']` reaches `shaped_pulse_xy` as ONE argument, unpacked
   by nobody, as mas_powder_control.m passes it;
-- the item index selects `control['drifts'][n][0]` and nothing else;
+- the item is one member's entry of the drift ensemble, its first element is
+  what reaches `shaped_pulse_xy`, and the body reads no drift from `control`;
 - the waveform is the broadcast pair, identical at every item, because
   mas_powder_control.m builds it before the loop;
 - the body returns exactly `real(rho_targ' * rho)` -- one value, no pair, with
@@ -116,13 +117,17 @@ def recorded(monkeypatch):
     return seen
 
 
-def _control(ndrifts=3):
-    """The parts of the example's control structure the body reads."""
+def _control():
+    """The fields of the example's control structure that every member reads."""
     return {
-        'drifts': [[np.full((2, 2), float(n))] for n in range(ndrifts)],
         'operators': [np.eye(2), 2 * np.eye(2)],
         'pulse_dt': 0.5e-6 * np.ones(100),
     }
+
+
+def _drifts(ndrifts=3):
+    """A drift ensemble in the example's layout: one single-element list per member."""
+    return [[np.full((2, 2), float(n))] for n in range(ndrifts)]
 
 
 @pytest.fixture(scope='module')
@@ -163,8 +168,8 @@ def real_system():
         Ly = operator(spin_system, 'Ly', '13C')
         Lz = operator(spin_system, 'Lz', '13C')
         space_part_eye = sps.eye(3)
+        drift_ensemble = [[sps.kron(space_part_eye, H)], [sps.kron(space_part_eye, H + 2 * np.pi * 2e4 * Lz)]]
         control = {
-            'drifts': [[sps.kron(space_part_eye, H)], [sps.kron(space_part_eye, H + 2 * np.pi * 2e4 * Lz)]],
             'operators': [sps.kron(space_part_eye, Lx), sps.kron(space_part_eye, Ly)],
             'pulse_dt': 0.5e-6 * np.ones(100),
         }
@@ -176,6 +181,7 @@ def real_system():
 
         yield {
             'rho_targ': rho_targ,
+            'drifts': drift_ensemble,
             'broadcast': (spin_system, control, pulse_x, pulse_y, rho_init, rho_targ),
         }
     finally:
@@ -224,47 +230,55 @@ class TestTheControlOperatorsArePassedAsTheMWritesThem:
         separate files.
         """
         control = _control()
-        drift_member_fidelity(0, {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_fidelity(_drifts()[0], {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
         assert recorded['pulse'][2] is control['operators']
 
     def test_the_waveform_arrives_as_the_broadcast_pair(self, recorded):
         """mas_powder_control.m builds pulse_x/pulse_y BEFORE the parfor,
         so both are loop-invariant and neither is rebuilt in the body."""
         pulse_x, pulse_y = np.ones(100), np.zeros(100)
-        drift_member_fidelity(0, {}, _control(), pulse_x, pulse_y, None, np.zeros(4))
+        drift_member_fidelity(_drifts()[0], {}, _control(), pulse_x, pulse_y, None, np.zeros(4))
         amplitudes = recorded['pulse'][3]
         assert amplitudes[0] is pulse_x
         assert amplitudes[1] is pulse_y
 
     def test_the_slice_grid_and_method_are_the_m_source_ones(self, recorded):
         control = _control()
-        drift_member_fidelity(0, {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_fidelity(_drifts()[0], {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
         assert recorded['pulse'][4] is control['pulse_dt']
         assert recorded['pulse'][6] == 'expv-pwc'
 
     def test_the_spin_system_and_initial_state_pass_straight_through(self, recorded):
         spin_system = {'bas': {'formalism': 'sphten-liouv'}}
         rho_init = np.array([1.0, 0.0, 0.0, 0.0])
-        drift_member_fidelity(0, spin_system, _control(), np.ones(100), np.zeros(100), rho_init, np.zeros(4))
+        drift_member_fidelity(_drifts()[0], spin_system, _control(), np.ones(100), np.zeros(100), rho_init, np.zeros(4))
         assert recorded['pulse'][0] is spin_system
         assert recorded['pulse'][5] is rho_init
 
 
-class TestTheItemIndexSelectsTheDrift:
-    """`control.drifts{n}{1}` -- item n, first element, and nothing else."""
+class TestTheItemIsTheMembersDrift:
+    """`control.drifts{n}{1}` -- the item is member n's entry, and the body takes its first element."""
 
     @pytest.mark.parametrize('n', [0, 1, 2])
-    def test_the_nth_drift_reaches_shaped_pulse_xy(self, recorded, n):
-        control = _control()
-        drift_member_fidelity(n, {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
-        assert recorded['pulse'][1] is control['drifts'][n][0]
+    def test_the_first_element_of_the_item_reaches_shaped_pulse_xy(self, recorded, n):
+        drifts = _drifts()
+        drift_member_fidelity(drifts[n], {}, _control(), np.ones(100), np.zeros(100), None, np.zeros(4))
+        assert recorded['pulse'][1] is drifts[n][0]
 
     def test_the_inner_cell_is_indexed_not_passed_whole(self, recorded):
-        """`{n}{1}` is two subscripts. Passing `control['drifts'][n]` would hand
+        """`{n}{1}` is two subscripts. Passing the member's entry whole would hand
         shaped_pulse_xy a list where it wants a matrix."""
-        control = _control()
-        drift_member_fidelity(1, {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_fidelity(_drifts()[1], {}, _control(), np.ones(100), np.zeros(100), None, np.zeros(4))
         assert not isinstance(recorded['pulse'][1], list)
+
+    def test_the_body_reads_no_drift_from_control(self, recorded):
+        """The drift comes from the item alone: a `control` that still carried an
+        ensemble would not be read, so the loop has no reason to broadcast one."""
+        drifts = _drifts()
+        decoys = [[np.full((2, 2), -1.0)] for _ in drifts]
+        control = {**_control(), 'drifts': decoys}
+        drift_member_fidelity(drifts[2], {}, control, np.ones(100), np.zeros(100), None, np.zeros(4))
+        assert recorded['pulse'][1] is drifts[2][0]
 
 
 class TestTheProjection:
@@ -278,7 +292,7 @@ class TestTheProjection:
     """
 
     def test_the_return_is_the_real_projection(self, recorded):
-        out = drift_member_fidelity(0, {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
+        out = drift_member_fidelity(_drifts()[0], {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
         assert np.isclose(out, FIDELITY)
 
     def test_the_target_state_is_conjugated(self, recorded):
@@ -287,7 +301,7 @@ class TestTheProjection:
         than a restatement of the body's expression -- and the last line is the
         guard on the fixture: if `RHO` or `RHO_TARG` ever go real again, the
         conjugation stops being observable and this test says so."""
-        out = drift_member_fidelity(0, {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
+        out = drift_member_fidelity(_drifts()[0], {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
         assert np.isclose(out, np.real(np.vdot(RHO_TARG, RHO)))
         assert not np.isclose(np.real(RHO_TARG @ RHO), FIDELITY)
 
@@ -295,7 +309,7 @@ class TestTheProjection:
         """`real(...)`, not `abs(...)` and not the complex product. The last
         line is again the guard on the fixture: the fidelity's real part must
         differ from its modulus, or `abs()` would pass."""
-        out = drift_member_fidelity(0, {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
+        out = drift_member_fidelity(_drifts()[0], {}, _control(), np.ones(100), np.zeros(100), None, RHO_TARG)
         assert not np.iscomplexobj(np.asarray(out))
         assert np.isclose(out, FIDELITY)
         assert not np.isclose(np.abs(np.vdot(RHO_TARG, RHO)), FIDELITY)
@@ -303,7 +317,7 @@ class TestTheProjection:
     def test_the_body_returns_one_value_and_not_a_pair(self, recorded):
         """static_powder_control's body returns a pair; this one must not, or the
         call site's `fid[:] = parfor(...)` would receive a list of tuples."""
-        out = drift_member_fidelity(0, {}, _control(), np.ones(100), np.zeros(100), None, np.zeros(4))
+        out = drift_member_fidelity(_drifts()[0], {}, _control(), np.ones(100), np.zeros(100), None, np.zeros(4))
         assert not isinstance(out, tuple)
 
     def test_the_real_path_projection_stores_as_a_scalar(self, real_system, monkeypatch):
@@ -331,7 +345,7 @@ class TestTheProjection:
 
         monkeypatch.setattr(module, 'shaped_pulse_xy', recording_shaped_pulse_xy)
         rho_targ = real_system['rho_targ']
-        returns = parfor(drift_member_fidelity, range(2), real_system['broadcast'], serial=True)
+        returns = parfor(drift_member_fidelity, real_system['drifts'], real_system['broadcast'], serial=True)
 
         # Premise: a sparse target, a dense column per item, and a (1, 1) product
         assert sps.issparse(rho_targ)
@@ -368,7 +382,7 @@ class TestTheProjection:
         assert (rho_targ.conj().T @ stack).shape == (1, 2)
 
         with pytest.raises(ValueError, match='size 1'):
-            drift_member_fidelity(0, {}, _control(), np.ones(100), np.zeros(100), None, rho_targ)
+            drift_member_fidelity(_drifts()[0], {}, _control(), np.ones(100), np.zeros(100), None, rho_targ)
 
 
 class TestTheCallSiteIsAnIndexAssign:
@@ -422,7 +436,7 @@ class TestTheSignatureMatchesTheCallSite:
 
     def test_the_body_takes_the_item_first_then_the_broadcast(self):
         names = list(inspect.signature(drift_member_fidelity).parameters)
-        assert names == ['n', 'spin_system', 'control', 'pulse_x', 'pulse_y', 'rho_init', 'rho_targ']
+        assert names == ['member_drifts', 'spin_system', 'control', 'pulse_x', 'pulse_y', 'rho_init', 'rho_targ']
 
     def test_the_module_defines_exactly_one_function(self):
         """One function per distinct .m loop-body text, and no accidental

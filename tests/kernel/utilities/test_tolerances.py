@@ -37,8 +37,11 @@ otherwise. The claims pinned here:
 - **A user's value wins over every mode and is consumed**: it lands in
   `spin_system['tols']`, and the `sys` returned has no `'tols'` left.
 - **An option nobody parses is refused**, as `tolerances.m` refuses it.
-- **Paranoia disables zero-track elimination and the operator, Hamiltonian and
-  propagator caches**, as `tolerances.m` does.
+- **Paranoia withdraws zero-track elimination and the operator, Hamiltonian and
+  propagator caches from the enabled switches**, as `tolerances.m` does, and
+  writes nothing into the disabled ones: zero-track elimination runs only
+  where `'zte'` is enabled, so taking it out of that list is what turns it
+  off.
 - **`_grumble` refuses what the `.m`'s grumble refuses**: a value that is not
   a real scalar, a negative cut-off, a step count or a dimension that is not a
   positive integer, a density outside [0, 1], a non-positive integration
@@ -244,16 +247,58 @@ def test_the_lower_case_derivative_method_is_refused_as_the_m_refuses_it():
 
 
 def test_paranoia_disables_zero_track_elimination_and_the_operator_and_propagator_caches():
-    spin_system = _spin_system('paranoia', 'op_cache', 'gpu', 'prop_cache')
+    """`setdiff(enable,{'zte','op_cache','prop_cache','ham_cache'})`: an explicit 'zte' does not survive paranoia."""
+    spin_system = _spin_system('paranoia', 'zte', 'op_cache', 'gpu', 'prop_cache')
 
     spin_system, _ = tolerances(spin_system, {})
 
     assert sorted(spin_system['sys']['enable']) == ['gpu', 'paranoia']
-    assert spin_system['sys']['disable'] == ['zte']
+    assert spin_system['sys']['disable'] == []
+
+
+def test_paranoia_keeps_the_switches_matlab_kept_for_the_same_request():
+    """MATLAB R2025b, create.m with sys.enable={'polyadic','paranoia','zte','greedy'}: greedy, paranoia, polyadic."""
+    spin_system = _spin_system('polyadic', 'paranoia', 'zte', 'greedy')
+
+    spin_system, _ = tolerances(spin_system, {})
+
+    assert sorted(spin_system['sys']['enable']) == ['greedy', 'paranoia', 'polyadic']
+    assert spin_system['sys']['disable'] == []
+
+
+def test_paranoia_writes_nothing_into_the_disabled_switches():
+    """Zero-track elimination is switched off through the enabled list alone: no disabled list is made or touched."""
+    spin_system = {'sys': {'enable': ['paranoia', 'zte'], 'output': 'hush'}}
+
+    spin_system, _ = tolerances(spin_system, {})
+
+    assert spin_system['sys']['enable'] == ['paranoia']
+    assert 'disable' not in spin_system['sys']
+
+    spin_system = _spin_system('paranoia')
+    spin_system['sys']['disable'] = ['pt']
+    spin_system, _ = tolerances(spin_system, {})
+
+    assert spin_system['sys']['disable'] == ['pt']
+
+
+def test_a_paranoid_spin_system_gets_the_unit_projector_from_zte_even_when_zte_was_asked_for():
+    """The paranoid zero-track settings are NaN, and zte() never reads them: it returns the scalar 1 at its gate."""
+    import scipy.sparse as sps
+
+    from spintropy import zte
+
+    spin_system = _spin_system('zte', 'paranoia')
+    spin_system['bas'] = {'formalism': 'sphten-liouv'}
+    spin_system, _ = tolerances(spin_system, {})
+
+    assert np.isnan(spin_system['tols']['zte_tol'])
+    projector = zte(spin_system, sps.eye(3, format='csc'), np.array([1.0, 0.0, 0.0]))
+    assert isinstance(projector, int) and projector == 1
 
 
 def test_paranoia_disables_the_hamiltonian_cache():
-    """`setdiff(enable,{'op_cache','prop_cache','ham_cache'})`: the disk cache survives no paranoid run."""
+    """`setdiff(enable,{'zte','op_cache','prop_cache','ham_cache'})`: the disk cache survives no paranoid run."""
     spin_system = _spin_system('paranoia', 'ham_cache')
 
     spin_system, _ = tolerances(spin_system, {})
@@ -280,11 +325,11 @@ def test_paranoia_turns_the_hamiltonian_cache_off_for_all_of_create(tmp_path):
 
 
 def test_without_paranoia_the_caches_and_zero_track_elimination_are_left_alone():
-    spin_system = _spin_system('cowboy', 'op_cache', 'prop_cache', 'ham_cache')
+    spin_system = _spin_system('cowboy', 'zte', 'op_cache', 'prop_cache', 'ham_cache')
 
     spin_system, _ = tolerances(spin_system, {})
 
-    assert spin_system['sys']['enable'] == ['cowboy', 'op_cache', 'prop_cache', 'ham_cache']
+    assert spin_system['sys']['enable'] == ['cowboy', 'zte', 'op_cache', 'prop_cache', 'ham_cache']
     assert spin_system['sys']['disable'] == []
 
 

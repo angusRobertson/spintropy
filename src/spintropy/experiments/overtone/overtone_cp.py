@@ -94,7 +94,7 @@ def overtone_cp(
     parameters = dict(parameters)
 
     # Get the overtone frequency
-    _, gamma = spin(parameters['spins'][0])
+    _, gamma, _ = spin(parameters['spins'][0])
     ovt_frq = -2 * gamma * spin_system['inter']['magnet'] / (2 * np.pi)
 
     # Project pulse operators

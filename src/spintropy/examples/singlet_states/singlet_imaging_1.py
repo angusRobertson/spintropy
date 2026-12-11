@@ -70,7 +70,7 @@ def singlet_imaging_1():
     sys['tols'] = {'rlx_integration': 1e-5, 'rlx_zero': 1e-5}
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Basis set
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}

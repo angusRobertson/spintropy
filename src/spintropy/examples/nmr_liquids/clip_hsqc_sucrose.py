@@ -73,7 +73,7 @@ def clip_hsqc_sucrose():
     bas['prox_level'] = 1
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Sequence parameters
@@ -102,10 +102,11 @@ def clip_hsqc_sucrose():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Run the CLIP-HSQC simulation
+    # KEEP: e5872dfd112229b2df726e
     spectrum = parfor(
         isotopomer_states_pos_conj_neg,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, clip_hsqc, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, clip_hsqc, [['sqcos'], ['sqcos']]),
         reduction=operator.add,
         initial=spectrum,
     )

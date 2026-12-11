@@ -93,6 +93,9 @@ def fig_3_time_dep_top_row():
         f_trityl = g2freq(parameters['g_trityl'], sys['magnet'])
         parameters['mw_off'] = 2 * np.pi * (f_trityl - f_free)
 
+        # Enable zero track elimination
+        sys['enable'] = ['zte']
+
         # Spinach housekeeping
         spin_system = create(sys, inter)
         spin_system = basis(spin_system, bas)

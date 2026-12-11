@@ -122,8 +122,8 @@ def xyz2dd(
     ort = (r2 - r1) / distance
 
     # Get the dipolar interaction constant
-    _, gamma1 = spin(isotope1)
-    _, gamma2 = spin(isotope2)
+    _, gamma1, _ = spin(isotope1)
+    _, gamma2, _ = spin(isotope2)
     d = gamma1 * gamma2 * hbar * mu0 / (4.0 * np.pi * (distance * 1e-10) ** 3)
 
     # Get the Euler angles from the azimuth and the elevation of the unit vector

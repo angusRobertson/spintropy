@@ -54,7 +54,7 @@ def jaynes_cummings_b():
 
     # Cavity resonant with the electron
     # DIV: a56214568e5846cf73a2f5
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     e_frq = -sys['magnet'] * gamma_e / (2 * np.pi)
     # DIV: 042fd9bd222a948c2dab26
     inter = {'modes': {}}
@@ -64,6 +64,9 @@ def jaynes_cummings_b():
 
     # Basis set
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
+
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

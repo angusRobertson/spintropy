@@ -58,6 +58,13 @@ separates two coefficient sets and two strength lists, whose other seven key
 items are identical. They spy on the key rather than on a cache
 hit, because `hamiltonian()` writes a record only for a build over 0.1 s
 (`BUG: 7afe63433fa091779c8bac`), so a hit is timing-dependent and the key is not.
+
+**The policy in the cache key.** The key is hashed a second time with
+`tols.liouv_zero`, `tols.small_matrix`, `tols.dense_matrix` and whether
+`'clean-up'` is disabled. Those tests replace the module's clock, so that every
+build writes its record, and check the answers the store serves: against what
+MATLAB R2025b returned for the same five calls, and against each policy's own
+uncached build.
 """
 
 from __future__ import annotations
@@ -917,10 +924,16 @@ def cache_system(tmp_path, frqs, isotopes=('C5',), magnet=0.0):
 def hash_arguments(
     monkeypatch, spin_system, assumptions, compute_aniso, operator_type='comm', retention=None, edit=None
 ):
-    """Run hamiltonian() with md5_hash spied on, and return the list it was handed.
+    """Run hamiltonian() with md5_hash spied on, and return the list its first call was handed.
+
+    The key is built by two hashes: the first is of what was built (this list),
+    and the second is of that hash with the rounding and storage policy, which
+    `policy_arguments` returns. The second call's first item must be the first
+    call's hash, so two builds that differ in this list differ in the record's
+    name too, whatever the policy.
 
     `compute_aniso` is REQUIRED rather than defaulted, because it is the last
-    element of the cache key: a test that inherited the default would assert
+    element of this list: a test that inherited the default would assert
     against whatever the default happened to be, and would break silently the
     day it moved.
 
@@ -935,6 +948,25 @@ def hash_arguments(
     for a state that no assumption set produces on its own.
     """
 
+    seen = hashed_payloads(monkeypatch, spin_system, assumptions, compute_aniso, operator_type, retention, edit)
+    return seen[0]
+
+
+def policy_arguments(
+    monkeypatch, spin_system, assumptions, compute_aniso, operator_type='comm', retention=None, edit=None
+):
+    """Run hamiltonian() with md5_hash spied on, and return the list its second call was handed.
+
+    The arguments are `hash_arguments`'s.
+    """
+
+    seen = hashed_payloads(monkeypatch, spin_system, assumptions, compute_aniso, operator_type, retention, edit)
+    return seen[1]
+
+
+def hashed_payloads(monkeypatch, spin_system, assumptions, compute_aniso, operator_type, retention, edit):
+    """Both lists hamiltonian() hashes for its cache key, in the order it hashes them."""
+
     seen = []
 
     def spy(payload):
@@ -947,8 +979,9 @@ def hash_arguments(
         edit(assumed)
     hamiltonian(assumed, operator_type, compute_aniso=compute_aniso)
 
-    assert len(seen) == 1, 'the cache key is built more than once per call'
-    return seen[0]
+    assert len(seen) == 2, 'the cache key is two hashes per call: what was built, then that with the policy'
+    assert seen[1][0] == md5_hash(seen[0]), 'the second hash does not start from the first'
+    return seen
 
 
 def test_cache_key_carries_the_modes_dict_and_basefrqs(tmp_path, monkeypatch):
@@ -1226,6 +1259,213 @@ def test_cache_key_reads_inter_giant_by_direct_indexing(isolated_cache):
 
         with pytest.raises(KeyError, match='giant'):
             hamiltonian(assumed, 'comm', compute_aniso=False)
+
+
+# ---------------------------------------------------------------------------
+# The rounding and storage policy is in the ham_cache key
+#
+# hamiltonian.m, since upstream's 6dcedc06 (#641):
+#
+#     ham_hash=md5_hash({ham_hash,spin_system.tols.liouv_zero,...
+#                       spin_system.tols.small_matrix,spin_system.tols.dense_matrix,...
+#                       ismember('clean-up',spin_system.sys.disable)});
+#
+# Before it, a Hamiltonian built under one policy was served to a call under another: full where
+# that call's own build is sparse, rounded where its own build is not.
+# ---------------------------------------------------------------------------
+
+
+class _TickingClock:
+    """Stands in for the time module: each reading is a second after the last, so every build writes its record."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        self.now += 1.0
+        return self.now
+
+
+@pytest.fixture
+def every_build_is_recorded(monkeypatch):
+    """hamiltonian() writes a record only for a build over 0.1 s (`BUG: 7afe63433fa091779c8bac`), and the .m
+    writes every build; with this clock the port writes every build too."""
+
+    monkeypatch.setattr('spintropy.kernel.hamiltonian.time', _TickingClock())
+
+
+def policy_cache_system(scratch):
+    """Two coupled protons in the spherical tensor basis under 'nmr', with ham_cache on: a 16 x 16 Hamiltonian."""
+
+    sys_in = {
+        'magnet': 14.1,
+        'isotopes': ['1H', '1H'],
+        'output': 'hush',
+        'disable': ['hygiene'],
+        'enable': ['ham_cache'],
+        'scratch': str(scratch),
+    }
+    inter = {'zeeman': {'scalar': [1.0, 2.5]}, 'coupling': {'scalar': [[None, 7.0], [None, None]]}}
+    spin_system = basis(create(sys_in, inter), {'formalism': 'sphten-liouv', 'approximation': 'none'})
+    return assume(spin_system, 'nmr')
+
+
+def ham_records(scratch) -> int:
+    """How many Hamiltonian records the store holds."""
+
+    return len(list(scratch.glob('spinach_ham_*.pkl')))
+
+
+def isotropic(spin_system, cached=True):
+    """The one-output call of the .m, with the cache on or off."""
+
+    spin_system = copy.deepcopy(spin_system)
+    if not cached:
+        spin_system['sys']['enable'] = []
+    h, _ = hamiltonian(spin_system, 'comm', compute_aniso=False)
+    return h
+
+
+def storage(matrix):
+    """What tells two builds apart before their elements do: the class, and the count of stored elements."""
+
+    return type(matrix).__name__, (matrix.nnz if sps.issparse(matrix) else matrix.size)
+
+
+def set_small_and_dense(spin_system):
+    spin_system['tols']['small_matrix'] = 1
+    spin_system['tols']['dense_matrix'] = 1
+
+
+def disable_clean_up(spin_system):
+    spin_system['sys']['disable'] = spin_system['sys']['disable'] + ['clean-up']
+
+
+def set_coarse_liouv_zero(spin_system):
+    spin_system['tols']['liouv_zero'] = 1e-3
+
+
+def changed(spin_system, change):
+    """A copy of the system under another policy, as MATLAB's `other=spin_system; other.tols...` makes one."""
+
+    other = copy.deepcopy(spin_system)
+    change(other)
+    return other
+
+
+def test_the_cache_serves_each_policy_as_matlab_measured(isolated_cache, every_build_is_recorded):
+    """Five calls on one store, with what MATLAB R2025b returned for each: issparse, and the store's key count.
+
+    hamiltonian.m with the fix, on this system: the default policy gave a full 16 x 16 matrix with 36 nonzeros
+    and one key; the same policy again gave the same matrix and one key; small_matrix=1 with dense_matrix=1
+    gave a sparse matrix and a second key; clean-up disabled gave a sparse matrix and a third; liouv_zero=1e-3
+    gave a full matrix that is not the first call's, and a fourth. Without the fix MATLAB returned a full matrix
+    to all five under one key, the fifth equal to the first.
+    """
+
+    spin_system = policy_cache_system(isolated_cache)
+    assert (spin_system['tols']['small_matrix'], spin_system['tols']['liouv_zero']) == (200, 1e-10)
+
+    first = isotropic(spin_system)
+    assert first.shape == (16, 16) and not sps.issparse(first) and np.count_nonzero(first) == 36
+    assert ham_records(isolated_cache) == 1
+
+    again = isotropic(spin_system)
+    assert not sps.issparse(again) and np.array_equal(again, first)
+    assert ham_records(isolated_cache) == 1
+
+    assert sps.issparse(isotropic(changed(spin_system, set_small_and_dense)))
+    assert ham_records(isolated_cache) == 2
+
+    assert sps.issparse(isotropic(changed(spin_system, disable_clean_up)))
+    assert ham_records(isolated_cache) == 3
+
+    coarse = isotropic(changed(spin_system, set_coarse_liouv_zero))
+    assert not sps.issparse(coarse) and not np.array_equal(coarse, first)
+    assert ham_records(isolated_cache) == 4
+
+
+@pytest.mark.parametrize('change', [set_small_and_dense, disable_clean_up, set_coarse_liouv_zero])
+@pytest.mark.parametrize('changed_first', [False, True], ids=['default first', 'changed first'])
+def test_a_policy_is_served_its_own_build_whichever_was_recorded_first(
+    isolated_cache, every_build_is_recorded, change, changed_first
+):
+    """An identity that needs no MATLAB: with a record of the other policy in the store, each policy's cached
+    answer is its own uncached build, in storage and element for element, on the miss and on the hit."""
+
+    default = policy_cache_system(isolated_cache)
+    other = changed(default, change)
+    own_build = {id(default): isotropic(default, cached=False), id(other): isotropic(other, cached=False)}
+    assert ham_records(isolated_cache) == 0
+
+    # The precondition: the two policies build different things, so serving the wrong record would show
+    differ_in_storage = storage(own_build[id(default)]) != storage(own_build[id(other)])
+    assert differ_in_storage or not np.array_equal(dense(own_build[id(default)]), dense(own_build[id(other)]))
+
+    order = [other, default] if changed_first else [default, other]
+    for _ in range(2):
+        for spin_system in order:
+            served = isotropic(spin_system)
+            assert storage(served) == storage(own_build[id(spin_system)])
+            np.testing.assert_array_equal(dense(served), dense(own_build[id(spin_system)]))
+    assert ham_records(isolated_cache) == 2
+
+
+@pytest.mark.parametrize('with_modes', [False, True], ids=['no modes', 'modes'])
+def test_cache_key_is_hashed_again_with_the_rounding_and_storage_policy(isolated_cache, monkeypatch, with_modes):
+    """Both branches end in the same second hash: five items, in the .m's order.
+
+    The first is the hash of what was built, then tols.liouv_zero, tols.small_matrix, tols.dense_matrix, and
+    whether 'clean-up' is in sys.disable, as a logical.
+    """
+
+    if with_modes:
+        spin_system, assumptions = cache_system(isolated_cache, [5e9]), 'labframe'
+    else:
+        spin_system, assumptions = cache_system(isolated_cache, None, isotopes=('1H', '13C'), magnet=14.1), 'nmr'
+    spin_system['tols'].update({'liouv_zero': 3e-9, 'small_matrix': 17, 'dense_matrix': 0.21})
+
+    for flag in (True, False):
+        build_key = hash_arguments(monkeypatch, spin_system, assumptions, compute_aniso=flag)
+        assert len(build_key) == (8 if with_modes else 6)
+
+        payload = policy_arguments(monkeypatch, spin_system, assumptions, compute_aniso=flag)
+        assert payload == [md5_hash(build_key), 3e-9, 17, 0.21, False]
+        assert payload[4] is False
+
+        unrounded = changed(spin_system, disable_clean_up)
+        payload = policy_arguments(monkeypatch, unrounded, assumptions, compute_aniso=flag)
+        assert payload == [md5_hash(build_key), 3e-9, 17, 0.21, True]
+        assert payload[4] is True
+
+
+def raise_small_matrix(spin_system):
+    spin_system['tols']['small_matrix'] = 300
+
+
+def raise_dense_matrix(spin_system):
+    spin_system['tols']['dense_matrix'] = 0.5
+
+
+def halve_liouv_zero(spin_system):
+    spin_system['tols']['liouv_zero'] = 5e-11
+
+
+@pytest.mark.parametrize('change', [halve_liouv_zero, raise_small_matrix, raise_dense_matrix, disable_clean_up])
+def test_each_policy_item_alone_changes_the_record_name(isolated_cache, monkeypatch, change):
+    """One item at a time, each by a change that leaves the build key as it was: only the second hash can tell."""
+
+    spin_system = cache_system(isolated_cache, None, isotopes=('1H', '13C'), magnet=14.1)
+    other = changed(spin_system, change)
+
+    build_key = hash_arguments(monkeypatch, spin_system, 'nmr', compute_aniso=True)
+    build_key_changed = hash_arguments(monkeypatch, other, 'nmr', compute_aniso=True)
+    assert md5_hash(build_key) == md5_hash(build_key_changed)
+
+    policy = policy_arguments(monkeypatch, spin_system, 'nmr', compute_aniso=True)
+    policy_changed = policy_arguments(monkeypatch, other, 'nmr', compute_aniso=True)
+    assert sum(a != b for a, b in zip(policy, policy_changed)) == 1
+    assert md5_hash(policy) != md5_hash(policy_changed)
 
 
 # ---------------------------------------------------------------------------

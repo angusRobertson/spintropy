@@ -67,3 +67,40 @@ def test_a_polyadic_without_an_opium_is_what_it_was():
     assert not allfinite(Polyadic([[bad, MATRIX]]))
     assert not allfinite(Polyadic([[sps.csr_matrix(bad), MATRIX]]))
     assert not allfinite(Polyadic([[Polyadic([[bad]]), MATRIX]]))
+
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def test_an_implicit_core_is_skipped():
+    """`allfinite(small)` is true in MATLAB: an action has no values to read."""
+    assert allfinite(Polyadic([[_implicit()]])) is True
+
+
+def test_an_action_that_returns_infinities_is_still_skipped():
+    """The action is never called."""
+    calls = []
+
+    def action(x):
+        calls.append(x)
+        return np.full((2, x.shape[1]), np.inf)
+
+    assert allfinite(Polyadic([[{'action': action, 'adjoint': action, 'dims': [2, 3]}]])) is True
+    assert calls == []
+
+
+def test_a_matrix_beside_an_implicit_core_is_still_read():
+    """A non-finite matrix core after the implicit one is found."""
+    assert allfinite(Polyadic([[_implicit(), np.array([[1.0, np.nan], [0.0, 1.0]])]])) is False
+
+
+def test_an_infinite_scalar_prefix_is_found():
+    """`allfinite(prefix(Inf,small))` is false in MATLAB: the prefix is an opium, which answers for its coefficient."""
+    from spintropy.kernel.overloads.polyadic.prefix import prefix
+
+    assert allfinite(prefix(np.inf, Polyadic([[_implicit()]]))) is False

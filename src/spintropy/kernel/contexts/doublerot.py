@@ -103,6 +103,10 @@ Note: the state projector assumes a powder -- single crystal DOR is not
 Note: the function supports parallel processing via parfor() - different
       system orientations are evaluated on different workers.
 
+Note: enabling polyadics uses FFT derivatives in Liouville space
+      and retains Hamiltonian, relaxation, and kinetics factors.
+      The sequence must support implicit exponential actions.
+
 Translated from doublerot.m
 
 MATLAB implementation author(s):
@@ -128,6 +132,8 @@ import numpy as np
 import scipy.sparse as sps
 
 from spintropy import (
+    Opium,
+    Polyadic,
     report,
     banner,
     assume,
@@ -139,13 +145,14 @@ from spintropy import (
     carrier,
     relaxation,
     kinetics,
-    krondelta,
     clean_up,
     rotframe,
     parfor,
     matload,
     num2str,
+    isnumeric,
 )
+from spintropy.kernel.overloads.polyadic.gpuArray import gpu_array
 
 
 def _doublerot_algorithm(
@@ -168,15 +175,13 @@ def _doublerot_algorithm(
     phi_inner,
     theta_inner,
     M,
+    use_poly,
     pulse_sequence,
 ):
     """One crystallite orientation of the powder average."""
 
     # Preallocate Liouvillian blocks
-    L = [[None] * npoints_total for _ in range(npoints_total)]
-    for n in range(npoints_total):
-        for k in range(npoints_total):
-            L[n][k] = H.copy() if krondelta(n, k) else sps.csc_matrix(H.shape, dtype=complex)
+    L = [H.copy() for _ in range(npoints_total)]
 
     # Build Liouvillian blocks
     for n in range(npoints_total):
@@ -203,14 +208,14 @@ def _doublerot_algorithm(
             # Build the block
             for kk in range(2 * (r + 1) + 1):
                 for mm in range(2 * (r + 1) + 1):
-                    L[n][n] = L[n][n] + D[kk, mm] * Q[r][kk][mm]
+                    L[n] = L[n] + D[kk, mm] * Q[r][kk][mm]
 
         # Apply rotating frames
         for k in range(len(parameters.get('rframes', []))):
-            L[n][n] = rotframe(
+            L[n] = rotframe(
                 spin_system,
                 C[k],
-                (L[n][n] + L[n][n].conj().T) / 2,
+                (L[n] + L[n].conj().T) / 2,
                 parameters['rframes'][k][0],
                 parameters['rframes'][k][1],
             )
@@ -224,14 +229,40 @@ def _doublerot_algorithm(
     # Formalism-dependent stage
     if spin_system['bas']['formalism'] in ('sphten-liouv', 'zeeman-liouv'):
         # Assemble the Liouvillian
-        L_assembled = clean_up(spin_system, sps.bmat(L, format='csc'), spin_system['tols']['liouv_zero'])
+        spc_dim = npoints_total
+        if use_poly:
+            terms = []
+            for n in range(npoints_total):
+                # A block that is not sparse is a plain array, which a polyadic core must be
+                # DIV: c5893cf0e65424d95fb61c
+                block = L[n] if sps.issparse(L[n]) else np.asarray(L[n])
+                terms.append(
+                    [
+                        sps.csc_matrix(([1.0], ([n], [n])), shape=(spc_dim, spc_dim)),
+                        clean_up(spin_system, block, spin_system['tols']['liouv_zero']),
+                    ]
+                )
+            L_assembled = Polyadic(terms) + 1j * M
+        else:
+            blocks = [sps.csc_matrix(block) for block in L]
+            L_assembled = (
+                clean_up(spin_system, sps.block_diag(blocks, format='csc'), spin_system['tols']['liouv_zero']) + 1j * M
+            )
+
+        # Upload implicit factors once on the executing orientation worker
+        R_loc = R
+        K_loc = K
+        if use_poly and 'gpu' in spin_system['sys']['enable']:
+            L_assembled = gpu_array(L_assembled)
+            R_loc = gpu_array(R_loc)
+            K_loc = gpu_array(K_loc)
 
         # Run the pulse sequence
-        return pulse_sequence(spin_system, localpar, L_assembled + 1j * M, R, K)
+        return pulse_sequence(spin_system, localpar, L_assembled, R_loc, K_loc)
 
     elif spin_system['bas']['formalism'] in ('zeeman-hilb', 'zeeman-wavef'):
         # Extract the Hamiltonian rotor stack
-        ham_stack = [sps.csc_matrix(L[n][n]) for n in range(npoints_total)]
+        ham_stack = [sps.csc_matrix(L[n]) for n in range(npoints_total)]
 
         # Run the pulse sequence with a Hamiltonian stack
         return pulse_sequence(spin_system, localpar, ham_stack, R, K)
@@ -330,9 +361,18 @@ def doublerot(
     parameters['spc_dim'] = spc_dim
     parameters['spn_dim'] = spn_dim
 
-    # Compute spectral derivative operators
-    traj_inner, d_dphi_inner = fourdif(npoints_inner, 1)
-    traj_outer, d_dphi_outer = fourdif(npoints_outer, 1)
+    # Select implicit Fourier derivatives only in the Liouville polyadic route
+    use_poly = 'polyadic' in spin_system['sys']['enable'] and spin_system['bas']['formalism'] in (
+        'sphten-liouv',
+        'zeeman-liouv',
+    )
+    deriv_system = spin_system
+    if not use_poly:
+        deriv_system = dict(spin_system)
+        deriv_system['sys'] = dict(spin_system['sys'])
+        deriv_system['sys']['enable'] = [option for option in spin_system['sys']['enable'] if option != 'polyadic']
+    traj_inner, d_dphi_inner = fourdif(deriv_system, npoints_inner, 1)
+    traj_outer, d_dphi_outer = fourdif(deriv_system, npoints_outer, 1)
 
     # Compute rotor phase tracks
     phases_outer = np.kron(traj_outer, np.ones(npoints_inner))
@@ -344,15 +384,25 @@ def doublerot(
         report(spin_system, 'Fokker-Planck problem dimension ' + num2str(spc_dim * spn_dim))
 
         # Compute double spinning operator
-        M = (
-            2
-            * np.pi
-            * sps.kron(
-                parameters['rate_outer'] * sps.kron(d_dphi_outer, sps.eye(d_dphi_inner.shape[0], format='csc'))
-                + parameters['rate_inner'] * sps.kron(sps.eye(d_dphi_outer.shape[0], format='csc'), d_dphi_inner),
-                sps.eye(H.shape[0], format='csc'),
+        if use_poly:
+            M = (
+                2
+                * np.pi
+                * (
+                    parameters['rate_outer'] * Polyadic([[d_dphi_outer, Opium(npoints_inner, 1), Opium(spn_dim, 1)]])
+                    + parameters['rate_inner'] * Polyadic([[Opium(npoints_outer, 1), d_dphi_inner, Opium(spn_dim, 1)]])
+                )
             )
-        )
+        else:
+            M = (
+                2
+                * np.pi
+                * sps.kron(
+                    parameters['rate_outer'] * sps.kron(d_dphi_outer, sps.eye(d_dphi_inner.shape[0], format='csc'))
+                    + parameters['rate_inner'] * sps.kron(sps.eye(d_dphi_outer.shape[0], format='csc'), d_dphi_inner),
+                    sps.eye(H.shape[0], format='csc'),
+                )
+            )
 
     elif spin_system['bas']['formalism'] in ('zeeman-hilb', 'zeeman-wavef'):
         # No spinning operator in the rotor stack route
@@ -362,15 +412,15 @@ def doublerot(
         # Complain and bomb out
         raise ValueError('unknown formalism specification.')
 
+    # Read each rotor axis by linear index, so that a (1, 3) row reads as a flat one
+    axis_inner = np.ravel(parameters['axis_inner'])
+    axis_outer = np.ravel(parameters['axis_outer'])
+
     # Get rotor axis orientations
-    phi_inner = np.arctan2(parameters['axis_inner'][1], parameters['axis_inner'][0])
-    theta_inner = np.pi / 2 - np.arctan2(
-        parameters['axis_inner'][2], np.sqrt(parameters['axis_inner'][0] ** 2 + parameters['axis_inner'][1] ** 2)
-    )
-    phi_outer = np.arctan2(parameters['axis_outer'][1], parameters['axis_outer'][0])
-    theta_outer = np.pi / 2 - np.arctan2(
-        parameters['axis_outer'][2], np.sqrt(parameters['axis_outer'][0] ** 2 + parameters['axis_outer'][1] ** 2)
-    )
+    phi_inner = np.arctan2(axis_inner[1], axis_inner[0])
+    theta_inner = np.pi / 2 - np.arctan2(axis_inner[2], np.sqrt(axis_inner[0] ** 2 + axis_inner[1] ** 2))
+    phi_outer = np.arctan2(axis_outer[1], axis_outer[0])
+    theta_outer = np.pi / 2 - np.arctan2(axis_outer[2], np.sqrt(axis_outer[0] ** 2 + axis_outer[1] ** 2))
 
     # Get carrier operators
     C = [None] * len(parameters.get('rframes', []))
@@ -402,8 +452,12 @@ def doublerot(
     # Project into the Fokker-Planck space in Liouville formalisms
     if spin_system['bas']['formalism'] in ('sphten-liouv', 'zeeman-liouv'):
         # Project relaxation and kinetics
-        R = sps.kron(sps.eye(spc_dim, format='csc'), R)
-        K = sps.kron(sps.eye(spc_dim, format='csc'), K)
+        if use_poly:
+            R = Polyadic([[Opium(spc_dim, 1), R]])
+            K = Polyadic([[Opium(spc_dim, 1), K]])
+        else:
+            R = sps.kron(sps.eye(spc_dim, format='csc'), R)
+            K = sps.kron(sps.eye(spc_dim, format='csc'), K)
 
         # Project the initial state
         if 'rho0' in parameters and parameters['grid'] == 'single_crystal':
@@ -470,6 +524,7 @@ def doublerot(
             phi_inner,
             theta_inner,
             M,
+            use_poly,
             pulse_sequence,
         ),
         serial=parameters.get('serial', False),
@@ -577,18 +632,18 @@ def _grumble(
     ):
         raise ValueError('parameters.rate_inner must be a real number.')
 
-    # Spinning axes
+    # Spinning axes: a row of three is a flat sequence of three or a (1, 3) array
     if 'axis_outer' not in parameters:
         raise ValueError('parameters.axis_outer subfield must be present.')
-    axis = np.asarray(parameters['axis_outer'])
-    if not np.isrealobj(axis) or axis.size != 3:
-        raise ValueError('parameters.axis_outer must be a vector of three real numbers.')
+    axis = parameters['axis_outer']
+    if not isnumeric(axis) or not np.isrealobj(axis) or np.asarray(axis).shape not in ((3,), (1, 3)):
+        raise ValueError('parameters.axis_outer must be a row vector of three real numbers.')
 
     if 'axis_inner' not in parameters:
         raise ValueError('parameters.axis_inner subfield must be present.')
-    axis = np.asarray(parameters['axis_inner'])
-    if not np.isrealobj(axis) or axis.size != 3:
-        raise ValueError('parameters.axis_inner must be a vector of three real numbers.')
+    axis = parameters['axis_inner']
+    if not isnumeric(axis) or not np.isrealobj(axis) or np.asarray(axis).shape not in ((3,), (1, 3)):
+        raise ValueError('parameters.axis_inner must be a row vector of three real numbers.')
 
     # Spherical grid
     if 'grid' not in parameters:

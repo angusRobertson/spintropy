@@ -78,7 +78,7 @@ def rotframe(
     formalism = spin_system['bas']['formalism']
 
     # Get the magnetogyric ratio
-    _, gamma_iso = spin(isotope)
+    _, gamma_iso, _ = spin(isotope)
 
     if formalism in ('zeeman-liouv', 'sphten-liouv'):
         # Liouville space period for H0
@@ -118,7 +118,7 @@ def _grumble(
     if spin_system['inter']['assumptions'] in ('esr', 'deer', 'deer-zz', 'spin-phonon') and isotope[0] == 'E':
         raise ValueError('electrons are already in the rotating frame.')
 
-    mult, _ = spin(isotope)
+    mult, _, _ = spin(isotope)
     if spin_system['inter']['assumptions'] == 'qnmr' and mult == 2:
         raise ValueError('spin 1/2 nuclei are already in the rotating frame.')
 

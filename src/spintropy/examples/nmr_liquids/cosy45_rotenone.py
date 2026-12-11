@@ -78,7 +78,7 @@ def cosy45_rotenone():
     inter['coupling']['scalar'][21][21] = 0
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set

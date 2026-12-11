@@ -29,7 +29,7 @@ https://spindynamics.org/wiki/index.php?title=polyadic/mtimes.m
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import scipy.sparse as sps
@@ -86,16 +86,42 @@ def mtimes(
         product = mtimes(to_cpu(A), to_cpu(B))
         return product if isinstance(product, Polyadic) else to_gpu(product)
 
+    # An opium beside a polyadic is the matrix it stands for, in the opium's precision
+    if isinstance(A, Opium) and isinstance(B, Polyadic):
+        A = _as_single(A.coeff * np.eye(A.dim)) if _holds_single(A) else A.coeff * np.eye(A.dim)
+    if isinstance(B, Opium) and isinstance(A, Polyadic):
+        B = _as_single(B.coeff * np.eye(B.dim)) if _holds_single(B) else B.coeff * np.eye(B.dim)
+
     # When A is a number
     # DIV: aa25f8cf9f755c4e423f08
     if not isinstance(A, Polyadic) and _is_numeric(A) and _takes_scalar_branch(A, B, 0):
         # Multiply smallest cores in the B buffer
+        single_precision = _holds_single(A)
         A = _scalar_value(A)
         B = copy.deepcopy(B)
         for n in range(len(B.cores)):
-            sizes = [_element_size(B.cores[n][k]) for k in range(len(B.cores[n]))]
-            smallest_core = int(np.argmin(sizes))
-            B.cores[n][smallest_core] = A * B.cores[n][smallest_core]
+            core_sizes = [np.inf if callable(core) else _element_count(core) for core in B.cores[n]]
+            smallest_core = int(np.argmin(core_sizes))
+            if np.isinf(core_sizes[smallest_core]):
+                # DIV: 3b19e67bd374c90ef8f88d
+                B.cores[n].append(np.array([[A]]))
+                B.core_dims[n].append(None)
+                B.core_adj[n].append(None)
+                smallest_core = len(B.cores[n]) - 1
+                core_was_single = False
+            else:
+                # Whether the core the number lands in is single precision
+                # BUG: 11e867452fc2e148c87ce9
+                core_was_single = _holds_single(B.cores[n][smallest_core])
+                if single_precision and isinstance(B.cores[n][smallest_core], Polyadic):
+                    B.cores[n][smallest_core] = mtimes(_single_scalar(A), B.cores[n][smallest_core])
+                else:
+                    B.cores[n][smallest_core] = A * B.cores[n][smallest_core]
+
+            # A single-precision number, or a single-precision core of any number, leaves the core single precision
+            # KEEP: 62ffd215278efde801e190
+            if single_precision or core_was_single:
+                B.cores[n][smallest_core] = _as_single(B.cores[n][smallest_core])
         return simplify(B)
 
     # When A is a sparse matrix
@@ -111,26 +137,31 @@ def mtimes(
         return _ctranspose_mat(mtimes(ctranspose(B), _ctranspose_mat(A)))
 
     # When B is a number
-    if not isinstance(B, Polyadic) and _is_numeric(B) and _takes_scalar_branch(B, A, 1):
-        # Multiply smallest cores in the A buffer
-        B = _scalar_value(B)
-        A = copy.deepcopy(A)
-        for n in range(len(A.cores)):
-            sizes = [_element_size(A.cores[n][k]) for k in range(len(A.cores[n]))]
-            smallest_core = int(np.argmin(sizes))
-            A.cores[n][smallest_core] = A.cores[n][smallest_core] * B
-        return simplify(A)
+    if not isinstance(B, Polyadic) and _is_numeric(B) and _is_one_number(B) and (_get_shape(A)[1] != 1):
+        # Reuse scalar multiplication on the left, with the number in its own precision
+        if _holds_single(B):
+            return mtimes(_single_scalar(_scalar_value(B)), A)
+        return mtimes(_scalar_value(B), A)
 
     # When B is a sparse matrix
-    if not isinstance(B, Polyadic) and _is_numeric(B) and sps.issparse(B):
+    if not isinstance(B, Polyadic) and _is_numeric(B) and sps.issparse(B) and not _is_one_number(B):
         # Attach as a suffix to A
         A = copy.deepcopy(A)
         A.suffix = A.suffix + [B]
         return simplify(A)
 
-    # When B is a full matrix (dense ndarray)
-    if not isinstance(B, Polyadic) and _is_numeric(B) and not np.isscalar(B):
+    # When B is a full matrix
+    if not isinstance(B, Polyadic) and _is_numeric(B):
         A_copy = copy.deepcopy(A)
+
+        # Whether the block, or any matrix of the polyadic, is single precision
+        single_precision = _holds_single(B) or _holds_single(A_copy)
+
+        # A number, or a one-element sparse matrix, is a matrix of one element here
+        if sps.issparse(B):
+            B = B.toarray()
+        if np.ndim(B) == 0:
+            B = np.reshape(B, (1, 1))
 
         # Multiply by suffixes
         for n in range(len(A_copy.suffix) - 1, -1, -1):
@@ -142,25 +173,34 @@ def mtimes(
             B = B.toarray()
         B = np.asarray(B, dtype=complex)
 
+        # Describe each implicit core by its action and its constructor-owned dimensions
+        core_terms = []
+        for n in range(len(A_copy.cores)):
+            cores = list(A_copy.cores[n])
+            for k in range(len(cores)):
+                if callable(cores[k]):
+                    cores[k] = {'action': cores[k], 'dims': A_copy.core_dims[n][k]}
+            core_terms.append(cores)
+
         # Preallocate the core product result
         # DIV: d228d0647dfc9212c2c131
-        core_rows = int(np.prod([_get_shape(core)[0] for core in A_copy.cores[0]]))
+        core_rows = int(np.prod([_core_rows(core) for core in core_terms[0]]))
         if B.ndim == 1:
             C = np.zeros(core_rows, dtype=B.dtype)
         else:
             C = np.zeros((core_rows, B.shape[1]), dtype=B.dtype)
 
-        # Multiply by cores, the terms of a large product in threads
+        # Sum tensor actions, the terms of a large product in threads
         # DIV: 09aa831aed66d3bdcedea3
-        n_threads = _core_thread_count(A_copy.cores, B)
+        n_threads = _core_thread_count(core_terms, B)
         if (n_threads > 1) and _THREADED_CORES_LOCK.acquire(blocking=False):
             try:
-                C = _add_core_terms_threaded(A_copy.cores, B, C, n_threads)
+                C = _add_core_terms_threaded(core_terms, B, C, n_threads)
             finally:
                 _THREADED_CORES_LOCK.release()
         else:
-            for n in range(len(A_copy.cores)):
-                C = C + kronm(A_copy.cores[n], B)
+            for n in range(len(core_terms)):
+                C = C + kronm(core_terms[n], B)
 
         # Multiply by prefixes
         for n in range(len(A_copy.prefix) - 1, -1, -1):
@@ -174,6 +214,11 @@ def mtimes(
         # Cast to real if appropriate
         if np.all(C.imag == 0):
             C = C.real
+
+        # A product with a single-precision operand is single precision
+        # DIV: 4913eb9992d489554ebabf
+        if single_precision:
+            C = _as_single(C)
 
         return C
 
@@ -199,12 +244,13 @@ def mtimes(
             # Are all dimensions OK?
             for n in range(len(A.cores[0])):
                 # Inner product compatibility check
+                can_proceed = (not callable(A.cores[0][n])) and can_proceed
+                can_proceed = (not callable(B.cores[0][n])) and can_proceed
                 a_shape = _get_shape(A.cores[0][n])
                 b_shape = _get_shape(B.cores[0][n])
                 can_proceed = (a_shape[1] == b_shape[0]) and can_proceed
 
-                # Opia are fine in any case, but matrix dimensions
-                # must be moderate for non-opium cores
+                # Opia are fine in any case, but matrix dimensions must be moderate
                 if not isinstance(A.cores[0][n], Opium) and not isinstance(B.cores[0][n], Opium):
                     can_proceed = (a_shape[0] <= merge_thresh) and can_proceed
                     can_proceed = (a_shape[1] <= merge_thresh) and can_proceed
@@ -218,6 +264,11 @@ def mtimes(
             for n in range(len(A.cores[0])):
                 new_cores[n] = _mat_multiply(A.cores[0][n], B.cores[0][n])
 
+                # A product with a single-precision core is single precision
+                # KEEP: 348b5e49959f275fa6000f
+                if _holds_single(A.cores[0][n]) or _holds_single(B.cores[0][n]):
+                    new_cores[n] = _as_single(new_cores[n])
+
             C = Polyadic([new_cores])
 
             # Inherit prefix and suffix
@@ -230,8 +281,9 @@ def mtimes(
             return simplify(C)
 
         else:
-            # Place B as a suffix of A
-            return simplify(suffix(copy.deepcopy(A), B))
+            # Place a copy of B as a suffix of A, so that simplification leaves the caller's B alone
+            # KEEP: 2c2762a1ea906617c03d44
+            return simplify(suffix(copy.deepcopy(A), copy.deepcopy(B)))
 
     # Complain and bomb out
     raise ValueError('operands must be either numeric or polyadic objects.')
@@ -351,6 +403,7 @@ def _takes_scalar_branch(x: object, other: object, other_axis: int) -> bool:
 def _scalar_value(x: object) -> object:
     """Return the number that a one-element numeric array holds."""
 
+    # BUG: f364840576a6c9a40a1fee
     if sps.issparse(x):
         return x.toarray().reshape(-1)[0].item()
     if isinstance(x, np.ndarray):
@@ -358,12 +411,71 @@ def _scalar_value(x: object) -> object:
     return x
 
 
-def _element_size(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> int:
-    """Get total number of elements in an object."""
+def _holds_single(obj: object) -> bool:
+    """Whether an operand is single precision: a number, an array, a sparse matrix, an opium's coefficient,
+    or any core, prefix or suffix of a polyadic. An action has no precision of its own."""
+    from spintropy import Polyadic
+
+    # A polyadic answers for everything it is built from
+    if isinstance(obj, Polyadic):
+        for term in obj.cores:
+            for core in term:
+                if _holds_single(core):
+                    return True
+        return any(_holds_single(matrix) for matrix in obj.prefix) or any(
+            _holds_single(matrix) for matrix in obj.suffix
+        )
+
+    # An opium answers for its coefficient, and anything else for its own data type
+    if isinstance(obj, Opium):
+        obj = obj.coeff
+    return getattr(obj, 'dtype', None) in (np.float32, np.complex64)
+
+
+def _as_single(obj: Any) -> Any:
+    """An array, a sparse matrix or an opium in single precision, real or complex as it was; a polyadic,
+    whose matrices already answer for themselves, and anything else, as it is."""
+
+    if isinstance(obj, Opium):
+        return Opium(obj.dim, _single_scalar(obj.coeff))
+    if isinstance(obj, np.ndarray) or sps.issparse(obj):
+        return obj.astype(np.complex64 if np.iscomplexobj(obj) else np.float32, copy=False)
+    return obj
+
+
+def _single_scalar(x: complex) -> np.floating | np.complexfloating:
+    """A number as a single-precision NumPy scalar, real or complex as it was."""
+
+    return np.complex64(x) if np.iscomplexobj(x) else np.float32(x)
+
+
+def _is_one_number(x: object) -> bool:
+    """Return True for a number, or a one-element numeric array or sparse matrix."""
+
+    if np.isscalar(x):
+        return True
+    if not isinstance(x, np.ndarray) and not sps.issparse(x):
+        return False
+    return bool(np.prod(x.shape) == 1) and np.issubdtype(x.dtype, np.number)
+
+
+def _element_count(obj: np.ndarray | sps.spmatrix | Polyadic | Opium | complex) -> int:
+    """The number of elements of a core, an opium counting as one."""
+
+    if isinstance(obj, Opium):
+        return obj.numel()
     if hasattr(obj, 'shape'):
         s = obj.shape
         return int(np.prod(s)) if len(s) > 0 else 1
     return 1
+
+
+def _core_rows(core: object) -> int:
+    """The row count of a core of a product term, an implicit core answering by its stored dimensions."""
+
+    if isinstance(core, dict):
+        return core['dims'][0]
+    return _get_shape(core)[0]
 
 
 def _get_shape(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> tuple[int, int]:
@@ -381,6 +493,11 @@ def _get_shape(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> tuple[int
 
 def _mat_multiply(a: np.ndarray | sps.spmatrix, b: np.ndarray | sps.spmatrix) -> np.ndarray | sps.spmatrix:
     """Multiply two matrix-like objects."""
+    from spintropy import Polyadic
+
+    # A nested polyadic takes the class's own product
+    if isinstance(a, Polyadic) or isinstance(b, Polyadic):
+        return mtimes(a, b)
     if sps.issparse(a) and sps.issparse(b):
         return a.dot(b)
     if sps.issparse(a):

@@ -71,7 +71,7 @@ def diamond_gev0(parameters: dict) -> tuple[dict, dict]:
     _grumble(parameters)
 
     # Set field-unit conversion constants
-    _, gamma_electron = spin('E')
+    _, gamma_electron, _ = spin('E')
     hz_per_mt = abs(gamma_electron) / (2 * np.pi) * 1e-3
 
     # Build the electron tensors

@@ -36,7 +36,7 @@ def hsqc_strychnine():
     sys['magnet'] = 5.9
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -68,10 +68,11 @@ def hsqc_strychnine():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 6e6f1bbd7fe42437701f3e
     spectrum = parfor(
         isotopomer_states_pos_conj_neg,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hsqc, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, hsqc, [['sqcos'], ['sqcos']]),
         reduction=operator.add,
         initial=spectrum,
     )

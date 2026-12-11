@@ -212,17 +212,18 @@ class TestTheSignOfJ:
         assert _singlet_population(-55.0) == pytest.approx(_singlet_population(55.0), rel=1e-10)
 
     def test_the_answer_is_matlabs(self):
-        """MATLAB's m2s_example.m prints -0.240750364963093 for this system.
+        """MATLAB's m2s_example.m gives -0.24075082601039391 for this system.
 
-        The oracle is a MATLAB R2026a run of Spinach's own m2s_example.m at
-        `94507779`, with only its print line changed to print the real part of
-        coil'*rho at %.15g. The magnitude is also the one the message of
-        Spinach's `76a6d551` quotes, pop(J>0)=0.240750364963, which states no
-        sign. The identity above cannot see a sign flip that applies at both
-        signs of J, and the schedule test sees one only in the angles it
-        records.
+        The oracle is a MATLAB R2025b run of the statements of Spinach's own
+        m2s_example.m, printing the real part of coil'*rho at %.17g. On the
+        isotope table Spinach carried before, an R2026a run of the example at
+        `94507779` printed -0.240750364963093, whose magnitude is the one the
+        message of Spinach's `76a6d551` quotes, pop(J>0)=0.240750364963, which
+        states no sign. The identity above cannot see a sign flip that applies
+        at both signs of J, and the schedule test sees one only in the angles
+        it records.
         """
-        assert _singlet_population(55.0) == pytest.approx(-0.240750364963093, rel=1e-9)
+        assert _singlet_population(55.0) == pytest.approx(-0.24075082601039391, rel=1e-9)
 
 
 class TestABooleanIsNotNumeric:

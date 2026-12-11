@@ -82,7 +82,7 @@ def sabre_pyridine():
     bas['approximation'] = 'none'
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Do the housekeeping
     sys['magnet'] = polarization_field

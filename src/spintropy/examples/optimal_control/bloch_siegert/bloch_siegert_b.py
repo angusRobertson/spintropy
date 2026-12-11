@@ -102,7 +102,7 @@ def bloch_siegert_b():
     control['plotting'] = []
 
     # Power levels to sweep (rad/s)
-    _, gamma_C = spin('13C')
+    _, gamma_C, _ = spin('13C')
     zeeman_frq = abs(gamma_C * sys['magnet'])
     pwr_list = zeeman_frq * np.linspace(1e-3, 1.0, 20)
 

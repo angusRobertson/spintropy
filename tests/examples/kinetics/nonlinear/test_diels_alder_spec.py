@@ -24,7 +24,13 @@ serially with the acquisition shortened from 4096 steps to eight. Everything
 else -- the Gaussian imports, the Lie-group concentration stage, the Akima
 interpolants, the `state()` calls, `levelpop`, the chemistry loop, the
 Hamiltonian, relaxation, the apodisation, the Fourier transform and the plots --
-is the example's text running on real objects.
+is the example's text running on real objects. `step` is the real one, with
+the state each chemistry step returns kept for the tests to read.
+
+The acquisition `parfor` is handed one item for each acquisition, its second
+and the one N x 1 column of the spin trajectory it starts from, and a broadcast
+that holds neither the trajectory nor its time grid: the broadcast goes to
+every worker, and an acquisition reads one column of the 101.
 
 `diels_alder_spec.m` uploads its acquisition stage to the GPU with `gpuArray`,
 under no condition, and its `sys.enable` holds `'greedy'` alone. The example
@@ -34,8 +40,9 @@ with no device `create()` reports that and takes `'gpu'` out, where the `.m`
 stops at its first `gpuArray`.
 
 Coverage: SCOPE31-PARTIAL -- the trajectory preallocation, its first column,
-the interpolants' options, the reach of the acquisition stage, the request for
-the GPU and what `create()` makes of it with no device. The spectrum is not
+the interpolants' options, the items and the broadcast of the acquisition
+loop, the reach of the acquisition stage, the request for the GPU and what
+`create()` makes of it with no device. The spectrum is not
 checked against MATLAB here.
 """
 
@@ -52,7 +59,7 @@ import scipy.sparse as sps
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from scipy.interpolate import Akima1DInterpolator
 
-from spintropy import basis, create, cst_display, levelpop, react_gen, state
+from spintropy import basis, create, cst_display, levelpop, react_gen, state, step
 from spintropy.examples.kinetics.nonlinear import diels_alder_spec as module
 from spintropy.examples.kinetics.nonlinear.diels_alder_fid import diels_alder_fid
 from spintropy.kernel.backend import backend_is_gpu
@@ -131,7 +138,7 @@ def _run_shrunk(draw_panels):
     """Run the example on the small system, with its CST panels drawn or left blank."""
     import matplotlib.pyplot as plt
 
-    seen: dict = {'interpolant_options': [], 'cst_panels': []}
+    seen: dict = {'interpolant_options': [], 'cst_panels': [], 'chemistry_steps': []}
 
     def recording_interpolant(*args, **options):
         seen['interpolant_options'].append(options)
@@ -155,6 +162,12 @@ def _run_shrunk(draw_panels):
 
     def small_react_gen(spin_system, reaction):
         return react_gen(spin_system, SMALL_REACTION)
+
+    def recording_step(spin_system, generator, rho, time_step):
+        rho_next = step(spin_system, generator, rho, time_step)
+        if isinstance(generator, list) and len(generator) == 2:
+            seen['chemistry_steps'].append(np.array(rho_next))
+        return rho_next
 
     def serial_short_parfor(body, items, broadcast, **options):
         seen['parfor'] = {'body': body, 'items': list(items), 'broadcast': broadcast, 'options': options}
@@ -189,6 +202,7 @@ def _run_shrunk(draw_panels):
         patch.setattr(module, 'create', small_create)
         patch.setattr(module, 'basis', small_basis)
         patch.setattr(module, 'react_gen', small_react_gen)
+        patch.setattr(module, 'step', recording_step)
         patch.setattr(module, 'parfor', serial_short_parfor)
         patch.setattr(module, 'spinach_capture', recording_capture)
         patch.setattr(module, 'cst_display', recording_cst_display, raising=False)
@@ -255,13 +269,21 @@ def test_the_stand_in_keeps_the_example_formalism(recorded):
     assert sps.issparse(state(recorded['spin_system'], 'Lz', recorded['spin_system']['chem']['parts'][0]))
 
 
+def _spin_trajectory(recorded):
+    """The spin trajectory as the example fills it: the first acquisition's column, then every chemistry step."""
+    initial = recorded['parfor']['items'][0][1]
+    return np.hstack([initial] + [column.reshape(-1, 1) for column in recorded['chemistry_steps']])
+
+
 def test_the_spin_trajectory_has_one_row_per_state_and_one_column_per_time(recorded):
     """`chem_traj=zeros([numel(eta) chem_nsteps+1])` -- numel of an N x 1 column is N."""
     dimension = recorded['spin_system']['bas']['basis'].shape[0]
-    chem_traj = _broadcast(recorded, 'chem_traj')
-    assert isinstance(chem_traj, np.ndarray)
-    assert chem_traj.shape == (dimension, CHEM_NSTEPS + 1)
-    assert chem_traj.dtype == complex
+    assert len(recorded['chemistry_steps']) == CHEM_NSTEPS
+    assert all(column.shape == (dimension,) for column in recorded['chemistry_steps'])
+    for _, eta in recorded['parfor']['items']:
+        assert isinstance(eta, np.ndarray)
+        assert eta.shape == (dimension, 1)
+        assert eta.dtype == complex
 
 
 def test_the_first_column_is_the_concentration_weighted_initial_condition(recorded):
@@ -279,14 +301,16 @@ def test_the_first_column_is_the_concentration_weighted_initial_condition(record
         + B0 * state(spin_system, 'Lz', parts[1]).toarray()
         + C0 * state(spin_system, 'Lz', parts[2]).toarray()
     )
-    chem_traj = _broadcast(recorded, 'chem_traj')
-    np.testing.assert_allclose(chem_traj[:, [0]], expected, rtol=1e-12, atol=0.0)
+    n, eta = recorded['parfor']['items'][0]
+    assert n == 0
+    np.testing.assert_allclose(eta, expected, rtol=1e-12, atol=0.0)
     assert np.count_nonzero(expected) > 0
 
 
 def test_the_chemistry_loop_fills_every_column(recorded):
     """The .m's 100 two-point Lie steps ran; no column was left at zero."""
-    chem_traj = _broadcast(recorded, 'chem_traj')
+    chem_traj = _spin_trajectory(recorded)
+    assert chem_traj.shape[1] == CHEM_NSTEPS + 1
     assert np.all(np.any(chem_traj != 0.0, axis=0))
     assert np.all(np.isfinite(chem_traj))
 
@@ -295,17 +319,60 @@ def test_the_detection_state_is_what_state_returns(recorded):
     """The .m's `Hp=state(spin_system,'L+','1H')` goes to the body as the sparse
     N x 1 column the chemistry trajectory's columns are compared against."""
     Hp = _broadcast(recorded, 'Hp')
-    chem_traj = _broadcast(recorded, 'chem_traj')
     assert sps.issparse(Hp)
-    assert Hp.shape == (chem_traj.shape[0], 1)
+    assert all(Hp.shape == eta.shape for _, eta in recorded['parfor']['items'])
 
 
 def test_every_acquisition_ran_and_reached_the_capture(recorded):
     """The .m's `parfor n=0:8`, nine FIDs, zero-filled to 16384 by its `fft(fids,16384,2)`."""
-    assert recorded['parfor']['items'] == list(range(9))
+    assert [n for n, _ in recorded['parfor']['items']] == list(range(9))
     specs = recorded['capture']['specs']
     assert specs.shape == (9, 16384)
     assert np.all(np.isfinite(specs))
+
+
+def test_each_acquisition_is_sent_its_second_and_the_one_column_it_starts_from(recorded):
+    """`eta=chem_traj(:,chem_time_grid==n)` for `n=0:8`: every acquisition second is a point of the
+    chemistry grid, and the item of acquisition n holds n and the trajectory's column at that point,
+    which is the state the chemistry step ending there returned."""
+    chem_time_grid = recorded['capture']['chem_time_grid']
+    chem_traj = _spin_trajectory(recorded)
+    items = recorded['parfor']['items']
+    assert len(items) == 9
+    assert all(isinstance(item, tuple) and len(item) == 2 for item in items)
+    for number, (n, eta) in enumerate(items):
+        column = int(np.flatnonzero(chem_time_grid == number)[0])
+        assert n == number
+        assert column == 10 * number
+        assert eta.tobytes() == chem_traj[:, [column]].tobytes()
+    assert len({eta.tobytes() for _, eta in items}) == 9
+
+
+def test_the_broadcast_holds_neither_the_trajectory_nor_its_time_grid(recorded):
+    """Every worker is sent the broadcast, and no acquisition reads more of the trajectory than its
+    own column: one element for each parameter the body takes after its item, none of them an array
+    as long as the trajectory or its grid."""
+    broadcast = recorded['parfor']['broadcast']
+    dimension = recorded['spin_system']['bas']['basis'].shape[0]
+    names = list(inspect.signature(diels_alder_fid).parameters)
+    assert names[0] == 'acquisition'
+    assert 'chem_traj' not in names and 'chem_time_grid' not in names
+    assert len(broadcast) == len(names) - 1
+    assert _broadcast(recorded, 'spin_system')['bas']['formalism'] == 'sphten-liouv'
+    for element in broadcast:
+        if isinstance(element, np.ndarray):
+            assert CHEM_NSTEPS + 1 not in element.shape
+            assert element.shape != (dimension, 1)
+        assert element is not recorded['capture']['chem_time_grid']
+
+
+def test_an_item_is_one_column_and_not_the_trajectory(recorded):
+    """Pickled, an item is one complex column and a little framing: under a fiftieth of the 101 columns."""
+    chem_traj = _spin_trajectory(recorded)
+    dimension = chem_traj.shape[0]
+    sizes = [len(pickle.dumps(item)) for item in recorded['parfor']['items']]
+    assert max(sizes) < 16 * dimension + 512
+    assert max(sizes) < len(pickle.dumps(chem_traj)) // 50
 
 
 def test_the_capture_keys_are_the_matlab_ones(recorded):

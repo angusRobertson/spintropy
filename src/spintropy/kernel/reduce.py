@@ -1,8 +1,7 @@
 """
 Symmetry and trajectory-level state space reduction. Tries all
-applicable reduction methods (unless disabled during the call to create)
-and returns a list of projectors into a set of independently evolving
-reduced subspaces.
+applicable enabled reduction methods and returns a list of projectors
+into independently evolving reduced subspaces.
 
 Syntax:
 
@@ -32,8 +31,8 @@ Notes: further information on what this function does is available
              http://dx.doi.org/10.1016/j.jmr.2011.03.010
 
        Briefly, the function tries symmetry factorisation, followed
-       by zero track elimination, followed by disconnected subspace
-       identification by path tracing.
+       by zero track elimination when sys['enable'] contains 'zte',
+       then disconnected subspace identification by path tracing.
 
 Translated from reduce.m
 

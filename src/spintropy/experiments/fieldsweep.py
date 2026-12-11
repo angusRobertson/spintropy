@@ -104,18 +104,10 @@ def _fieldsweep_vertex(n, betas, gammas, spin_system, parameters, Ic, Qc, Iz, Qz
     return eigenfields(spin_system, localpar, Hz, Hc, Hmw)
 
 
-def _fieldsweep_triangle(n, hull, eigensets, spin_system, parameters, Ic, Iz, Qc, Qz, Hmw):
-    """One convex hull triangle of the Voitlander method."""
+def _fieldsweep_triangle(triangle, spin_system, parameters, Ic, Iz, Qc, Qz, Hmw):
+    """One convex hull triangle of the Voitlander method, given as its three vertex eigensets."""
 
-    # Extract triangle vertex indices
-    a = hull[n, 0]
-    b = hull[n, 1]
-    c = hull[n, 2]
-
-    # Extract vertex eigensets
-    triangle = [eigensets[a], eigensets[b], eigensets[c]]
-
-    # Localise the parameters dictionary, so that the integrator's writes stay here
+    # Localise the parameters dictionary, so that the integrator is handed one of its own
     # DIV: 130980ab03bbcd73360427
     localpar = dict(parameters)
 
@@ -198,11 +190,23 @@ def fieldsweep(spin_system: dict, parameters: dict) -> np.ndarray:
             ]
         )
 
+    # Collect the three vertex eigensets of every convex hull triangle
+    triangles = []
+    for n in range(hull.shape[0]):
+        # Extract triangle vertex indices
+        a = hull[n, 0]
+        b = hull[n, 1]
+        c = hull[n, 2]
+
+        # Extract vertex eigensets
+        triangles.append([eigensets[a], eigensets[b], eigensets[c]])
+
     # Schedule work, then retrieve and sum up cell integrals
+    # KEEP: b3162417de4b6aa311ac11
     spec = parfor(
         _fieldsweep_triangle,
-        range(hull.shape[0]),
-        (hull, eigensets, spin_system, parameters, Ic, Iz, Qc, Qz, Hmw),
+        triangles,
+        (spin_system, parameters, Ic, Iz, Qc, Qz, Hmw),
         reduction=operator.add,
     )
 

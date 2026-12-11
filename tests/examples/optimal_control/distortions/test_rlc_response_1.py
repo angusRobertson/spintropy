@@ -8,25 +8,39 @@ two translations themselves and the time grid of a whole run.
 
 Ground truth measured in MATLAB R2025b by interp1(x,v,q,method) on the knots and the
 queries below, and by numel(linspace(0,tmax,tmax/dt+1)) with the example's own
-constants, which gave tmax/dt+1 = 17346.946424254475, 17346 points and a second point of
-2.8826751225136927e-09. Every method named here agreed with interp1 on all 58 queries to
-3.4e-15 in the same measurement, which sizes ATOL.
+constants, which gave tmax/dt+1 = 17338.902788124433, 17338 points and a second point of
+2.884005306569764e-09. Every method named here agreed with interp1 on all 58 queries to
+3.4e-15 in the interp1 measurement, which sizes ATOL.
 
-lowpass(x,0.1) was measured in MATLAB R2025b on a signal of the example's length, the
-formula x(n)=sin(0.37*n)+0.1*cos(1.9*n) for n=1:17346. It designed an FIR filter of
-order 52, and those are the outputs below.
+lowpass(x,0.1) was measured in MATLAB R2025b on a signal of 17346 points, the formula
+x(n)=sin(0.37*n)+0.1*cos(1.9*n) for n=1:17346. It designed an FIR filter of order 52, and
+those are the outputs below. On the example's own heterodyned output, of 17338 points, it
+designs the same filter, coefficient for coefficient.
 
-Two more things were measured in MATLAB R2025b. Within an ulp of half way between two
+Three more things were measured in MATLAB R2025b. Within an ulp of half way between two
 knots, interp1's 'nearest' takes the knot whose difference from the query is smaller,
-which comparing the query with the computed midpoint gets wrong. And on the example's own
-two grids, linspace puts grid points 3470, 6939 and 13877 exactly on knots 5, 9 and 17,
-and point 10408 two ulps below knot 13, so 'previous' takes knots 5, 9, 12 and 17 there.
+which comparing the query with the computed midpoint gets wrong. On linspace's grids of
+17346 points and 21 knots, which the example had before the isotope table moved the 14N
+magnetogyric ratio, linspace puts grid points 3470, 6939 and 13877 exactly on knots 5, 9
+and 17, and point 10408 two ulps below knot 13, so 'previous' takes knots 5, 9, 12 and 17
+there. And on the example's own grids, 17338 points and 21 knots, no grid point comes
+nearer an interior knot than a twentieth of a grid step: point 6069 lies that far past
+knot 8 and point 11270 that far short of knot 14, and 'previous' takes knots 7, 8, 13 and
+14 at points 6068, 6069, 11270 and 11271.
 
-Coverage: the two translations, the time grid, the lowpass filter and the figure's size,
-panels and limits. The kernel response is not covered here.
+The .m heterodynes and draws its output against the time vector lsim returns. Handed the
+example's 17338-point linspace grid, MATLAB R2025b's lsim returned a vector equal bit for
+bit to np.linspace(0,tmax,17338), not the grid it was handed; scipy's lsim returns the
+array it is given.
+
+Coverage: the two translations, the time grid, the lowpass filter, the time vector the
+output is drawn against and the figure's size, panels and limits. The kernel response is
+not covered here.
 """
 
 from __future__ import annotations
+
+import sys
 
 import matplotlib
 
@@ -35,12 +49,18 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
+from scipy.signal import TransferFunction, lsim  # noqa: E402
 
+from spintropy import mlinspace, spin  # noqa: E402
 from spintropy.examples.optimal_control.distortions.rlc_response_1 import rlc_response_1  # noqa: E402
 from spintropy.kernel.plotting.scale_figure import _MATLAB_FIGURE_INCHES  # noqa: E402
 
 # The worst absolute difference from interp1 was 3.4e-15
 ATOL = 1e-13
+
+# numel(linspace(0,tmax,tmax/dt+1)) with the example's constants, and its second point
+MATLAB_POINT_COUNT = 17338
+MATLAB_SECOND_POINT = 2.884005306569764e-09
 
 # The knots of the measurement, shaped as the example's, zeros at both ends
 KNOT_TIMES = np.linspace(0, 50e-6, 21)
@@ -170,13 +190,90 @@ def test_a_run_draws_the_lowpass_of_the_heterodyned_output(monkeypatch):
     real_line, imag_line = plt.gcf().axes[3].lines[:2]
 
     # omega=14.09*spin('14N'), printed by MATLAB
-    omega = 272469489.27999997
+    omega = 272343140.13912857
     np.testing.assert_allclose(
         real_line.get_ydata(), +2 * _lowpass(out_signal * np.cos(omega * time_grid)), rtol=0, atol=1e-9
     )
     np.testing.assert_allclose(
         imag_line.get_ydata(), -2 * _lowpass(out_signal * np.sin(omega * time_grid)), rtol=0, atol=1e-9
     )
+
+
+def test_the_output_is_heterodyned_and_drawn_against_the_time_vector_lsim_returns(monkeypatch):
+    """[out_signal,time_grid]=lsim(sys,inp_signal,time_grid): what follows uses the vector lsim hands back.
+
+    lsim is made to hand back np.linspace's grid, as MATLAB's does, in place of the grid it is given.
+    """
+    monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
+    example_module = sys.modules[rlc_response_1.__module__]
+    scipy_lsim = example_module.lsim
+
+    def lsim_returning_numpy_linspace(system, inputs, times):
+        _, outputs, states = scipy_lsim(system, inputs, times)
+        return np.linspace(times[0], times[-1], times.size), outputs, states
+
+    monkeypatch.setattr(example_module, 'lsim', lsim_returning_numpy_linspace)
+    rlc_response_1()
+    returned_grid = np.linspace(0, 50e-6, MATLAB_POINT_COUNT)
+
+    # The output panels are drawn against the returned vector
+    out_line = plt.gcf().axes[2].lines[0]
+    real_line, imag_line = plt.gcf().axes[3].lines[:2]
+    for line in (out_line, real_line, imag_line):
+        np.testing.assert_array_equal(line.get_xdata(), 1e6 * returned_grid)
+
+    # The carrier is taken out on the returned vector, sample for sample
+    omega = 14.09 * spin('14N')[1]
+    out_signal = out_line.get_ydata()
+    np.testing.assert_array_equal(real_line.get_ydata(), +2 * _lowpass(out_signal * np.cos(omega * returned_grid)))
+    np.testing.assert_array_equal(imag_line.get_ydata(), -2 * _lowpass(out_signal * np.sin(omega * returned_grid)))
+
+
+def test_the_output_panels_are_tight_on_the_time_vector_lsim_returns(monkeypatch):
+    """axis tight after plot(1e6*time_grid,...): the output panels span lsim's vector, the input panels the grid given.
+
+    lsim is made to hand back a vector twice as long in time, so that the two spans cannot coincide.
+    """
+    monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
+    example_module = sys.modules[rlc_response_1.__module__]
+    scipy_lsim = example_module.lsim
+
+    def lsim_returning_a_stretched_vector(system, inputs, times):
+        _, outputs, states = scipy_lsim(system, inputs, times)
+        return 2 * times, outputs, states
+
+    monkeypatch.setattr(example_module, 'lsim', lsim_returning_a_stretched_vector)
+    rlc_response_1()
+    axes = plt.gcf().axes
+
+    # The input panels end at tmax, the output panels at twice tmax, both in microseconds
+    for panel in axes[:2]:
+        np.testing.assert_allclose(panel.get_xlim(), [0.0, 50.0], rtol=1e-12, atol=0)
+    for panel in axes[2:]:
+        np.testing.assert_allclose(panel.get_xlim(), [0.0, 100.0], rtol=1e-12, atol=0)
+        for line in panel.lines:
+            np.testing.assert_allclose(line.get_xdata()[[0, -1]], [0.0, 100.0], rtol=1e-12, atol=0)
+
+
+def test_an_unaltered_run_draws_input_and_output_on_one_time_axis(monkeypatch):
+    """With scipy's lsim the vector handed back is the grid handed in, so the four panels share their x data exactly."""
+    monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
+    rlc_response_1()
+    axes = plt.gcf().axes
+    input_times = axes[0].lines[0].get_xdata()
+    assert input_times.size == MATLAB_POINT_COUNT
+    for panel in axes[1:]:
+        for line in panel.lines:
+            np.testing.assert_array_equal(line.get_xdata(), input_times)
+        assert panel.get_xlim() == axes[0].get_xlim()
+
+
+def test_scipys_lsim_returns_the_grid_it_is_given():
+    """So taking lsim's time vector, as the .m does, moves no number the example computes."""
+    time_grid = mlinspace(0, 50e-6, 1001)
+    returned_grid, _, _ = lsim(TransferFunction([1.0, 0.0], [1.0, 1.0, 1.0]), np.sin(1e5 * time_grid), time_grid)
+    assert returned_grid.dtype == time_grid.dtype
+    np.testing.assert_array_equal(returned_grid, time_grid)
 
 
 def test_a_run_draws_one_figure_of_four_panels_scaled_as_the_m_scales_it(monkeypatch):
@@ -211,11 +308,24 @@ def _time_grid() -> np.ndarray:
     return plt.gcf().axes[0].lines[0].get_xdata() / 1e6
 
 
-def test_a_default_run_takes_matlabs_knot_where_the_grid_meets_one(monkeypatch):
-    """The drawn heterodyne traces at the four grid points nearest an interior knot, against MATLAB's 'previous'.
+def test_previous_takes_the_knot_a_grid_point_sits_on():
+    """interp1's 'previous' on linspace's grids of 17346 points and 21 knots, against MATLAB's.
 
-    Grid points 3470, 6939 and 13877 sit on knots 5, 9 and 17 and take them, and point 10408 sits below knot 13
-    and takes knot 12, counted from one as MATLAB counts them.
+    Grid points 3470, 6939 and 13877 sit exactly on knots 5, 9 and 17 and take them, and point 10408 sits two ulps
+    below knot 13 and takes knot 12, counted from one as MATLAB counts them.
+    """
+    knot_times = mlinspace(0, 50e-6, 21)
+    time_grid = mlinspace(0, 50e-6, 17346)
+    answer = _interp1(knot_times, np.arange(1.0, 22.0), time_grid, 'previous')
+    assert [answer[point - 1] for point in (3470, 6939, 10408, 13877)] == [5, 9, 12, 17]
+
+
+def test_a_default_run_takes_matlabs_knot_where_the_grid_comes_nearest_one(monkeypatch):
+    """The drawn heterodyne traces either side of the two knots the grid comes nearest, against MATLAB's 'previous'.
+
+    Grid point 6069 lies a twentieth of a grid step past knot 8 and takes it, and point 6068 takes knot 7; point
+    11270 lies as far short of knot 14 and takes knot 13, and point 11271 takes knot 14, counted from one as MATLAB
+    counts them.
     """
     monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
     np.random.seed(20261116)
@@ -232,18 +342,18 @@ def test_a_default_run_takes_matlabs_knot_where_the_grid_meets_one(monkeypatch):
     phases[-3:] = 0
 
     # Each grid point holds the amplitude and the phase of MATLAB's knot
-    for grid_point, knot in ((3470, 5), (6939, 9), (10408, 12), (13877, 17)):
+    for grid_point, knot in ((6068, 7), (6069, 8), (11270, 13), (11271, 14)):
         assert real_line.get_ydata()[grid_point - 1] == amplitudes[knot - 1] * np.cos(phases[knot - 1])
         assert imag_line.get_ydata()[grid_point - 1] == amplitudes[knot - 1] * np.sin(phases[knot - 1])
 
 
 def test_the_time_grid_takes_the_floor_of_the_point_count(monkeypatch):
-    """linspace takes the floor of 17346.946, so a run has 17346 points and not 17347."""
+    """linspace takes the floor of 17338.903, so a run has 17338 points and not 17339."""
     monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
     rlc_response_1()
     time_grid = _time_grid()
-    assert time_grid.size == 17346
-    np.testing.assert_allclose(time_grid[1], 2.8826751225136927e-09, rtol=1e-12, atol=0)
+    assert time_grid.size == MATLAB_POINT_COUNT
+    np.testing.assert_allclose(time_grid[1], MATLAB_SECOND_POINT, rtol=1e-12, atol=0)
     np.testing.assert_allclose(time_grid[-1], 50e-6, rtol=1e-12, atol=0)
 
 
@@ -296,7 +406,7 @@ def test_a_seeded_cubic_run_draws_keys_waveform_on_the_floor_grid(monkeypatch):
     phases[-3:] = 0
 
     # The whole grid, in units of the knot spacing
-    position = np.linspace(0, 50e-6, 17346) / (50e-6 / 20)
+    position = np.linspace(0, 50e-6, MATLAB_POINT_COUNT) / (50e-6 / 20)
     amplitude = _keys_by_convolution(amplitudes, position)
     phase = _keys_by_convolution(phases, position)
     np.testing.assert_allclose(real_line.get_ydata(), amplitude * np.cos(phase), rtol=0, atol=1e-11)
@@ -308,7 +418,7 @@ def test_a_run_accepts_the_methods_the_header_invites(monkeypatch, interp_type):
     """The whole example runs on the methods that interp1d would raise on or read differently."""
     monkeypatch.setattr(plt, 'show', lambda *args, **kwargs: None)
     rlc_response_1(interp_type)
-    assert _time_grid().size == 17346
+    assert _time_grid().size == MATLAB_POINT_COUNT
 
 
 def test_the_lowpass_passes_below_its_edge_and_stops_by_60_db_well_above_it():

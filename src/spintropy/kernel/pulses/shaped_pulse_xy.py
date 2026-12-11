@@ -88,8 +88,8 @@ def shaped_pulse_xy(
     spin_system: dict,
     drift: np.ndarray | sps.spmatrix,
     controls: list[np.ndarray | sps.spmatrix],
-    amplitudes: list[np.ndarray],
-    slice_durs: np.ndarray,
+    amplitudes: list[np.ndarray | sps.spmatrix | int | float | complex | np.number],
+    slice_durs: np.ndarray | sps.spmatrix | int | float | np.integer | np.floating,
     rho: np.ndarray | sps.spmatrix,
     method: str,
     return_traj: bool = False,
@@ -106,13 +106,25 @@ def shaped_pulse_xy(
     context that is 48000-by-48000 (34 GiB dense) or worse. The module
     header calls it "expensive, best avoided", so it is computed only
     when asked for.
+
+    The durations and each amplitude table are read element by element
+    in MATLAB's column-major order, whatever their shape, so a number in
+    slice_durs is a pulse of one slice, and a number in amplitudes is a
+    table of one amplitude.
     """
 
     # Check consistency
     _grumble(drift, controls, amplitudes, slice_durs, rho, method)
 
-    # Ensure slice_durs is a numpy array
-    slice_durs = np.asarray(slice_durs, dtype=float)
+    # The durations and the amplitude tables as vectors in MATLAB's linear order, the durations as doubles
+    # DIV: ca41ed825ebf058e755ef0
+    if sps.issparse(slice_durs):
+        slice_durs = slice_durs.toarray()
+    slice_durs = np.ravel(np.asarray(slice_durs, dtype=float), order='F')
+    amplitudes = [
+        np.ravel(amplitudes[k].toarray() if sps.issparse(amplitudes[k]) else np.asarray(amplitudes[k]), order='F')
+        for k in range(len(amplitudes))
+    ]
 
     # Start feedback timer
     feedback = time.time()
@@ -370,8 +382,8 @@ def shaped_pulse_xy(
 def _grumble(
     drift: np.ndarray | sps.spmatrix,
     controls: list[np.ndarray | sps.spmatrix],
-    amplitudes: list[np.ndarray],
-    slice_durs: np.ndarray,
+    amplitudes: list[np.ndarray | sps.spmatrix | int | float | complex | np.number],
+    slice_durs: np.ndarray | sps.spmatrix | int | float | np.integer | np.floating,
     rho: np.ndarray | sps.spmatrix,
     method: str,
 ) -> None:
@@ -389,8 +401,10 @@ def _grumble(
         if controls[n].shape[0] != controls[n].shape[1] or controls[n].shape[0] != drift.shape[0]:
             raise ValueError('control operators must have the same size as drift.')
 
-    slice_durs = np.asarray(slice_durs)
-    if not np.isrealobj(slice_durs) or not np.all(np.isfinite(slice_durs)) or np.any(slice_durs < 0):
+    # Durations are real numbers of a numeric type, finite and non-negative; booleans and text are not numeric
+    # DIV: 51e28c0b77919fde8204c9
+    slice_durs = np.asarray(slice_durs.toarray() if sps.issparse(slice_durs) else slice_durs)
+    if slice_durs.dtype.kind not in 'iuf' or not np.all(np.isfinite(slice_durs)) or np.any(slice_durs < 0):
         raise ValueError('slice_durs must be a vector of finite non-negative real numbers.')
 
     if not isinstance(method, str) or method not in (
@@ -413,8 +427,9 @@ def _grumble(
     quad_type = method[5:8] if len(method) >= 8 else ''
 
     for n in range(len(amplitudes)):
-        amp_n = np.asarray(amplitudes[n])
-        if not hasattr(amp_n, 'shape'):
+        # Each amplitude table is of a numeric type; booleans and text are not numeric
+        amp_n = np.asarray(amplitudes[n].toarray() if sps.issparse(amplitudes[n]) else amplitudes[n])
+        if amp_n.dtype.kind not in 'iufc':
             raise ValueError('all elements of amplitudes list must be arrays.')
         if quad_type == 'pwl' and amp_n.size != slice_durs.size + 1:
             raise ValueError(

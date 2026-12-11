@@ -62,16 +62,16 @@ def rlx_hfc(
     r_dif_c = 1 / (6 * tau_c)
 
     # Multiplicities and spin-squares
-    m_a, _ = spin(spins[0])
+    m_a, _, _ = spin(spins[0])
     s_a = (m_a - 1) / 2
     Ssq_a = s_a * (s_a + 1)
-    m_b, _ = spin(spins[1])
+    m_b, _, _ = spin(spins[1])
     s_b = (m_b - 1) / 2
     Ssq_b = s_b * (s_b + 1)
 
     # Zeeman frequencies
-    _, gamma_a = spin(spins[0])
-    _, gamma_b = spin(spins[1])
+    _, gamma_a, _ = spin(spins[0])
+    _, gamma_b, _ = spin(spins[1])
     omega_a = gamma_a * B0
     omega_b = gamma_b * B0
 

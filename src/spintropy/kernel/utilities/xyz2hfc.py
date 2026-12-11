@@ -89,7 +89,7 @@ def xyz2hfc(
     mu0 = 4.0 * np.pi * 1e-7
 
     # Get magnetogyric ratios
-    _, gamma_n = spin(isotope)
+    _, gamma_n, _ = spin(isotope)
 
     # Set the origin
     nxyz = nxyz - exyz

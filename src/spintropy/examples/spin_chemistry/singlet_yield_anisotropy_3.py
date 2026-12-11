@@ -71,7 +71,8 @@ def singlet_yield_anisotropy_3():
     parameters['verbose'] = 0
     parameters['sum_up'] = 0
 
-    # Enable GPU arithmetic (uncomment if GPU is available)
+    # Optional GPU arithmetic
+
     # sys['enable'] = ['gpu']
 
     # Spinach housekeeping

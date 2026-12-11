@@ -70,7 +70,8 @@ def bright_fat_effect_udd():
     # Disable path tracing
     sys['disable'] = ['pt']
 
-    # GPU acceleration (uncomment if available)
+    # Optional GPU arithmetic
+
     # sys['enable'] = ['gpu']
 
     # Spinach housekeeping

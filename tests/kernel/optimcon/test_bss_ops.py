@@ -56,60 +56,61 @@ ORACLE_MAGNET = 5.0
 ORACLE_ISOTOPES = ['1H', '13C']
 ORACLE_SHIFTS = [1.0, 50.0]
 
-# The oracle's channels and carriers, carrier_frq(n) = -spin(iso)*magnet as optimcon() does it
+# The oracle's channels and carriers, carrier_frq(n) = -spin(iso)*magnet as optimcon() does it,
+# %.17g from MATLAB's own evaluation of the expressions in the module docstring
 ORACLE_CHANNELS = ['1H', '13C', '1H']
-ORACLE_CARRIERS = [-1337610937.2, -336414200.0, -668805468.60000002]
+ORACLE_CARRIERS = [-1337610935.4000001, -336393983.52702379, -668805467.70000005]
 
 # MATLAB's coefficient table, (channel index, spin index, coeff), both 0-based
 # fmt: off
 ORACLE_COEFFS = [
-    (0, 0, -1.8690038564077614e-10),
-    (0, 1,  1.2696439103973745e-11),
-    (1, 0, -1.2617095631687903e-08),
-    (1, 1, -7.4313153249773647e-10),
-    (2, 0, -2.4920051418770150e-10),
-    (2, 1,  6.3687287174789163e-11),
+    (0, 0, -1.8690038589228477e-10),
+    (0, 1,  1.2694047354410898e-11),
+    (1, 0, -1.2618509771536467e-08),
+    (1, 1, -7.4317619292354724e-10),
+    (2, 0, -2.4920051452304636e-10),
+    (2, 1,  6.3673214548304197e-11),
 ]
 # fmt: on
 
 # MATLAB's sphten-liouv response operators, (row, col, value) with 1-BASED indices
 # fmt: off
 ORACLE_SPHTEN = {
-    0: [( 2,  2,  1.2696439103973745e-11), ( 4,  4, -1.2696439103973745e-11),
-        ( 5,  5, -1.8690038564077614e-10), ( 6,  6, -1.7420394653680239e-10),
-        ( 7,  7, -1.8690038564077614e-10), ( 8,  8, -1.9959682474474988e-10),
-        (10, 10,  1.2696439103973745e-11), (12, 12, -1.2696439103973745e-11),
-        (13, 13,  1.8690038564077614e-10), (14, 14,  1.9959682474474988e-10),
-        (15, 15,  1.8690038564077614e-10), (16, 16,  1.7420394653680239e-10)],
-    1: [( 2,  2, -7.4313153249773647e-10), ( 4,  4,  7.4313153249773647e-10),
-        ( 5,  5, -1.2617095631687903e-08), ( 6,  6, -1.3360227164185640e-08),
-        ( 7,  7, -1.2617095631687903e-08), ( 8,  8, -1.1873964099190166e-08),
-        (10, 10, -7.4313153249773647e-10), (12, 12,  7.4313153249773647e-10),
-        (13, 13,  1.2617095631687903e-08), (14, 14,  1.1873964099190166e-08),
-        (15, 15,  1.2617095631687903e-08), (16, 16,  1.3360227164185640e-08)],
-    2: [( 2,  2,  6.3687287174789163e-11), ( 4,  4, -6.3687287174789163e-11),
-        ( 5,  5, -2.4920051418770150e-10), ( 6,  6, -1.8551322701291234e-10),
-        ( 7,  7, -2.4920051418770150e-10), ( 8,  8, -3.1288780136249066e-10),
-        (10, 10,  6.3687287174789163e-11), (12, 12, -6.3687287174789163e-11),
-        (13, 13,  2.4920051418770150e-10), (14, 14,  3.1288780136249066e-10),
-        (15, 15,  2.4920051418770150e-10), (16, 16,  1.8551322701291234e-10)],
+    0: [( 2,  2,  1.2694047354410898e-11), ( 4,  4, -1.2694047354410898e-11),
+        ( 5,  5, -1.8690038589228477e-10), ( 6,  6, -1.7420633853787389e-10),
+        ( 7,  7, -1.8690038589228477e-10), ( 8,  8, -1.9959443324669566e-10),
+        (10, 10,  1.2694047354410898e-11), (12, 12, -1.2694047354410898e-11),
+        (13, 13,  1.8690038589228477e-10), (14, 14,  1.9959443324669566e-10),
+        (15, 15,  1.8690038589228477e-10), (16, 16,  1.7420633853787389e-10)],
+    1: [( 2,  2, -7.4317619292354724e-10), ( 4,  4,  7.4317619292354724e-10),
+        ( 5,  5, -1.2618509771536467e-08), ( 6,  6, -1.3361685964460015e-08),
+        ( 7,  7, -1.2618509771536467e-08), ( 8,  8, -1.1875333578612919e-08),
+        (10, 10, -7.4317619292354724e-10), (12, 12,  7.4317619292354724e-10),
+        (13, 13,  1.2618509771536467e-08), (14, 14,  1.1875333578612919e-08),
+        (15, 15,  1.2618509771536467e-08), (16, 16,  1.3361685964460015e-08)],
+    2: [( 2,  2,  6.3673214548304197e-11), ( 4,  4, -6.3673214548304197e-11),
+        ( 5,  5, -2.4920051452304636e-10), ( 6,  6, -1.8552729997474217e-10),
+        ( 7,  7, -2.4920051452304636e-10), ( 8,  8, -3.1287372907135053e-10),
+        (10, 10,  6.3673214548304197e-11), (12, 12, -6.3673214548304197e-11),
+        (13, 13,  2.4920051452304636e-10), (14, 14,  3.1287372907135053e-10),
+        (15, 15,  2.4920051452304636e-10), (16, 16,  1.8552729997474217e-10)],
 }
 # fmt: on
 
 # MATLAB's zeeman-hilb response operators, (row, col, value) with 1-BASED indices
 # fmt: off
 ORACLE_ZEEMAN = {
-    0: [(1, 1, -8.7101973268401171e-11), (2, 2, -9.9798412372374916e-11),
-        (3, 3,  9.9798412372374916e-11), (4, 4,  8.7101973268401171e-11)],
-    1: [(1, 1, -6.6801135820928185e-09), (2, 2, -5.9369820495950816e-09),
-        (3, 3,  5.9369820495950816e-09), (4, 4,  6.6801135820928185e-09)],
-    2: [(1, 1, -9.2756613506456143e-11), (2, 2, -1.5644390068124531e-10),
-        (3, 3,  1.5644390068124531e-10), (4, 4,  9.2756613506456143e-11)],
+    0: [(1, 1, -8.7103169268936918e-11), (2, 2, -9.9797216623347802e-11),
+        (3, 3,  9.9797216623347802e-11), (4, 4,  8.7103169268936918e-11)],
+    1: [(1, 1, -6.6808429822300048e-09), (2, 2, -5.9376667893064585e-09),
+        (3, 3,  5.9376667893064585e-09), (4, 4,  6.6808429822300048e-09)],
+    2: [(1, 1, -9.2763649987371070e-11), (2, 2, -1.5643686453567524e-10),
+        (3, 3,  1.5643686453567524e-10), (4, 4,  9.2763649987371070e-11)],
 }
 # fmt: on
 
 # MATLAB's response operator for the 1H/C4 system, diagonal only, 8x8
-ORACLE_MODE_DIAG = [-9.3450192820388043e-11] * 4 + [9.3450192820388043e-11] * 4
+ORACLE_MODE_DIAG = [-9.345019294614236e-11] * 4 + [9.345019294614236e-11] * 4
 
 
 def _build(formalism, isotopes=None, shifts=None):
@@ -345,11 +346,11 @@ class TestNoAbsoluteValueSurvivesInADenominator:
 
 
 class TestTheChannelGammaComesFromTheSecondReturnOfSpin:
-    """`spin()` returns `(multiplicity, gamma)` here and `[gamma, multiplicity]` in MATLAB."""
+    """`spin()` returns `(multiplicity, gamma, data)` here and `[gamma, multiplicity, data]` in MATLAB."""
 
     def test_the_second_element_is_the_gamma_basefrqs_was_built_from(self, sphten_system):
         for spin_index, isotope in enumerate(ORACLE_ISOTOPES):
-            multiplicity, gamma = spin(isotope)
+            multiplicity, gamma, _ = spin(isotope)
             assert multiplicity == 2
             assert gamma == sphten_system['inter']['gammas'][spin_index]
             assert -gamma * ORACLE_MAGNET == sphten_system['inter']['basefrqs'][spin_index]
@@ -509,13 +510,14 @@ class TestEveryGrumbleStringIsMatlabsByteForByte:
         Every degeneracy case above pairs a POSITIVE `carrier_frq` with the
         negative `basefrqs` of `1H` and `13C`, so none of them can tell the two
         spellings apart. A negative magnetogyric ratio makes the difference
-        reachable: measured, `spin('15N')[1]` is -27126180.4, so the nitrogen's
-        `basefrqs` is +135630902.0 and the carrier that cancels it is
-        -135630902.0. `abs(omega_n+omega_c)` is then exactly 0.0 while
-        `1e-6*carrier_frq(c)` is -135.630902, so a guard written without the
-        `abs()` compares `0.0 < -135.63`, never fires, and hands the caller a
-        response operator whose diagonal is `inf` -- measured, with the
-        `abs()` removed from the source.
+        reachable: measured, `spin('15N')[1]` is -27113644.897116765, so the
+        nitrogen's `basefrqs` is +135568224.48558384 and the carrier that
+        cancels it is -135568224.48558384, as MATLAB gives them both.
+        `abs(omega_n+omega_c)` is then exactly 0.0 while `1e-6*carrier_frq(c)`
+        is -135.56822448558384, so a guard written without the `abs()` compares
+        `0.0 < -135.57`, never fires, and hands the caller a response operator
+        whose diagonal is `inf` -- measured, with the `abs()` removed from the
+        source.
         """
 
         spin_system = _build('sphten-liouv', isotopes=['1H', '15N'])
@@ -523,7 +525,7 @@ class TestEveryGrumbleStringIsMatlabsByteForByte:
         carrier = -omega_n
         assert spin('15N')[1] < 0.0
         assert omega_n > 0.0
-        assert carrier == -135630902.0
+        assert carrier == -135568224.48558384
         assert abs(omega_n + carrier) == 0.0
         assert 1e-6 * carrier < 0.0
         message = self._message(spin_system, ['15N'], [carrier])

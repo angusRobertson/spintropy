@@ -286,8 +286,6 @@ def create(sys: dict, inter: dict) -> dict:
             report(spin_system, '         > health checks at start-up')
         if 'pt' in spin_system['sys']['disable']:
             report(spin_system, '         > detection of non-interacting subspaces')
-        if 'zte' in spin_system['sys']['disable']:
-            report(spin_system, '         > elimination of unpopulated states')
         if 'symmetry' in spin_system['sys']['disable']:
             report(spin_system, '         > permutation symmetry factorisation')
         if 'krylov' in spin_system['sys']['disable']:
@@ -310,6 +308,8 @@ def create(sys: dict, inter: dict) -> dict:
     # Enabled features report
     if spin_system['sys']['enable']:
         report(spin_system, 'WARNING: the following functionality is enabled by the user')
+        if 'zte' in spin_system['sys']['enable']:
+            report(spin_system, '         > elimination of unpopulated states')
         if 'gpu' in spin_system['sys']['enable']:
             report(spin_system, '         > GPU arithmetic')
         if 'op_cache' in spin_system['sys']['enable']:
@@ -495,7 +495,7 @@ def create(sys: dict, inter: dict) -> dict:
     spin_system['comp']['mults'] = np.zeros(nspins, dtype=int)
     spin_system['inter']['gammas'] = np.zeros(nspins)
     for n in range(nspins):
-        mult_n, gamma_n = spin(spin_system['comp']['isotopes'][n])
+        mult_n, gamma_n, _ = spin(spin_system['comp']['isotopes'][n])
         spin_system['inter']['gammas'][n] = gamma_n
         spin_system['comp']['mults'][n] = mult_n
 
@@ -1669,7 +1669,6 @@ def _grumble(sys: dict, inter: dict) -> None:
         if not all(isinstance(s, str) for s in sys['disable']):
             raise ValueError("sys['disable'] must be a list of strings.")
         valid_disable = {
-            'zte',
             'pt',
             'symmetry',
             'krylov',
@@ -1692,6 +1691,7 @@ def _grumble(sys: dict, inter: dict) -> None:
         if not all(isinstance(s, str) for s in sys['enable']):
             raise ValueError("sys['enable'] must be a list of strings.")
         valid_enable = {
+            'zte',
             'gpu',
             'op_cache',
             'greedy',
@@ -2013,7 +2013,7 @@ def _grumble(sys: dict, inter: dict) -> None:
                 if diag_eigs is not None and len(diag_eigs) > 0:
                     eigs_arr = np.asarray(diag_eigs)
                     if np.linalg.norm(eigs_arr, 1) > 0:
-                        mult_n, _ = spin(sys['isotopes'][n])
+                        mult_n, _, _ = spin(sys['isotopes'][n])
                         if mult_n < 3:
                             raise ValueError('quadratic couplings cannot be specified for spin-1/2 particles.')
                         if abs(np.sum(eigs_arr)) > 1e-6:
@@ -2089,7 +2089,7 @@ def _grumble(sys: dict, inter: dict) -> None:
                 if diag_mat is not None:
                     mat_arr = np.asarray(diag_mat)
                     if np.linalg.norm(mat_arr, 1) > 0:
-                        mult_n, _ = spin(sys['isotopes'][n])
+                        mult_n, _, _ = spin(sys['isotopes'][n])
                         if mult_n == 2:
                             raise ValueError('quadratic couplings cannot be specified for spin-1/2 particles.')
                         if abs(np.trace(mat_arr)) > 1e-6:

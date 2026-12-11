@@ -67,7 +67,7 @@ def diffusion_weighted_epi_3d():
     sys['disable'] = ['pt']
 
     # Greedy memory mode (add 'gpu' if available)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Basis set
     bas = {}

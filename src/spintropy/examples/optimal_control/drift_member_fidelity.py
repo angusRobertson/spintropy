@@ -11,7 +11,8 @@ The waveform is fixed for the whole loop and arrives as the pair of
 broadcast arguments pulse_x, pulse_y: mas_powder_control builds
 np.mean(control['pwr_levels']) times np.cos(pulse) and np.sin(pulse)
 OUTSIDE the parfor, and the body reads them unchanged. Only the drift
-generator varies per item, which is the ensemble dimension of this loop.
+generator varies per item, which is the ensemble dimension of this loop,
+so each member's entry of control['drifts'] is the item itself.
 
 The control operators are read from control['operators']. Its sibling
 drift_member_echo takes the same two operators as the separate arguments
@@ -21,39 +22,45 @@ bodies are separate files.
 
 Syntax:
 
-    fid_n = drift_member_fidelity(n, spin_system, control, pulse_x,
-                                  pulse_y, rho_init, rho_targ)
+    fid_n = drift_member_fidelity(member_drifts, spin_system, control,
+                                  pulse_x, pulse_y, rho_init, rho_targ)
 
 Parameters:
 
-    n           - index of the drift generator
-                  in control['drifts']
+    member_drifts - this ensemble member's entry
+                    of control['drifts'], a list
+                    whose first element is the
+                    drift generator
 
-    spin_system - the spin system, as returned
-                  by optimcon()
+    spin_system   - the spin system returned by
+                    optimcon(), which the example
+                    hands over without the ensemble
+                    that optimcon() froze for the
+                    optimiser: the body and what it
+                    calls read none of it
 
-    control     - the example's own control
-                  structure, which optimcon()
-                  leaves intact. Supplies the
-                  drift ensemble, the control
-                  operators and the slice
-                  duration grid
+    control       - the fields of the example's
+                    control structure that every
+                    member reads: 'operators',
+                    the control operators, and
+                    'pulse_dt', the slice
+                    duration grid
 
-    pulse_x     - x component of the Cartesian
-                  waveform, built once before
-                  the loop
+    pulse_x       - x component of the Cartesian
+                    waveform, built once before
+                    the loop
 
-    pulse_y     - y component of the Cartesian
-                  waveform
+    pulse_y       - y component of the Cartesian
+                    waveform
 
-    rho_init    - initial state
+    rho_init      - initial state
 
-    rho_targ    - target state
+    rho_targ      - target state
 
 Outputs:
 
-    fid_n       - this ensemble member's
-                  fidelity, a real scalar
+    fid_n         - this ensemble member's
+                    fidelity, a real scalar
 
 Python implementation author(s):
 
@@ -68,22 +75,25 @@ import numpy as np
 from spintropy import shaped_pulse_xy
 
 
-def drift_member_fidelity(n, spin_system, control, pulse_x, pulse_y, rho_init, rho_targ):
+def drift_member_fidelity(member_drifts, spin_system, control, pulse_x, pulse_y, rho_init, rho_targ):
     """
     One drift ensemble member's fidelity under a fixed Cartesian waveform.
 
     Parameters
     ----------
-    n : int
-        Index of the drift generator in ``control['drifts']``.
+    member_drifts : list
+        This ensemble member's entry of ``control['drifts']``, whose
+        first element is the drift generator.
 
     spin_system : dict
-        The spin system returned by ``optimcon()``.
+        The spin system returned by ``optimcon()``, which the example
+        hands over without the ensemble that ``optimcon()`` froze for
+        the optimiser.
 
     control : dict
-        The example's own control structure. ``optimcon()`` works on a
-        deep copy, so ``control['drifts']``, ``control['operators']``
-        and ``control['pulse_dt']`` are all still present here.
+        The fields of the example's control structure that every
+        member reads: ``control['operators']`` and
+        ``control['pulse_dt']``.
 
     pulse_x : ndarray
         The x component of the Cartesian waveform, built once before
@@ -104,11 +114,15 @@ def drift_member_fidelity(n, spin_system, control, pulse_x, pulse_y, rho_init, r
         This ensemble member's fidelity, a scalar.
     """
 
+    # This member's drift generator
+    # DIV: 2136796084e231b421c5c6
+    drift = member_drifts[0]
+
     # Run the pulse
     # KEEP: e8d562273e95a023d237a9
     rho, _, _ = shaped_pulse_xy(
         spin_system,
-        control['drifts'][n][0],
+        drift,
         control['operators'],
         [pulse_x, pulse_y],
         control['pulse_dt'],

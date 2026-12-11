@@ -162,6 +162,9 @@ def maz_noesy_1():
     inter['srfk_mdepth'][1][4] = 15.0
     inter['srfk_mdepth'][2][4] = 15.0
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

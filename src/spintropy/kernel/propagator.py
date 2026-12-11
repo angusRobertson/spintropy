@@ -19,8 +19,11 @@ Outputs:
 
     P          - propagator matrix
 
-Note: propagator caching is supported, add 'prop_cache' to
-      sys['enable'] list to enable.
+Note: GPUs are supported, add 'gpu' to sys['enable'] list during
+      calculation setup.
+
+Note: propagator caching (https://doi.org/10.1063/1.4928978) is
+      supported, add 'prop_cache' to sys['enable'] list to enable.
 
 Note: we did have Chebyshev and Newton series here at one point,
       as well as the Pade method. None of them had lived up to
@@ -51,10 +54,11 @@ import numpy as np
 import scipy.sparse as sps
 import scipy.linalg as sla
 
-from spintropy import clean_up, cheap_norm, md5_hash, mtimes_fallback, report, num2str
+from spintropy import add_citation, clean_up, cheap_norm, md5_hash, mtimes_fallback, report, num2str
 from spintropy.kernel.backend import get_backend, to_gpu, to_cpu, is_gpu, issparse_any, gpu_worthwhile
 
 
+@add_citation('Goodwin2015', 'Propagator caching')
 def propagator(
     spin_system: dict, L: np.ndarray | sps.spmatrix, timestep: int | float | np.integer | np.floating | np.ndarray
 ) -> np.ndarray | sps.spmatrix:
@@ -182,6 +186,10 @@ def propagator(
     if scaling_factor > 1:
         A = (1.0 / scaling_factor) * A
 
+    # Identify series that eliminate numerical zeros through chopping
+    # DIV: 4e69a385e519308e6aed47
+    terms_chopped = (spin_system['tols']['prop_chop'] > 0) and ('clean-up' not in spin_system['sys'].get('disable', []))
+
     # Determine GPU usage from the dimension of the generator
     bk = get_backend()
     want_gpu = gpu_worthwhile(spin_system, A.shape[0], 'propagator')
@@ -197,7 +205,7 @@ def propagator(
         next_term = to_gpu(P.copy())
         n = 1
 
-        while _get_nnz(next_term) > 0:
+        while (_get_nnz(next_term) > 0) and (terms_chopped or _any_nonzero(next_term)):
             # Compute the next term
             if bk.issparse_any(A_gpu):
                 # DIV: 487fa6a486303a1aed9749
@@ -228,7 +236,7 @@ def propagator(
         next_term = P.copy()
         n = 1
 
-        while _get_nnz(next_term) > 0:
+        while (_get_nnz(next_term) > 0) and (terms_chopped or _any_nonzero(next_term)):
             # Compute the next term
             if issparse_any(A):
                 # DIV: 487fa6a486303a1aed9749
@@ -319,6 +327,13 @@ def _get_nnz(A: np.ndarray | sps.spmatrix) -> int:
     """Returns number of non-zero elements in a matrix."""
     bk = get_backend()
     return bk.get_nnz(A)
+
+
+def _any_nonzero(A: np.ndarray | sps.spmatrix) -> bool:
+    """Returns True if a matrix has an element that is not numerically zero."""
+    if issparse_any(A):
+        return bool(A.count_nonzero() > 0)
+    return _get_nnz(A) > 0
 
 
 def _report_gen_stats(spin_system: dict, A: np.ndarray | sps.spmatrix) -> None:

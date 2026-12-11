@@ -94,8 +94,8 @@ def dd_relaxation_3():
 
     # -- Comparison --
     print('R1 rate ratio, Spinach: ' + num2str(R1pp / R1pd))
-    _, gamma_H = spin('1H')
-    _, gamma_D = spin('2H')
+    _, gamma_H, _ = spin('1H')
+    _, gamma_D, _ = spin('2H')
     ratio = ((0.5 * (0.5 + 1)) / (1 * (1 + 1))) * (gamma_H / gamma_D) ** 2
     print('R1 rate ratio, textbook: ' + num2str(ratio))
 

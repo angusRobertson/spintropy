@@ -36,7 +36,7 @@ def hmqc_cyprinol():
     sys['magnet'] = 11.7
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0, 'inter_cutoff': 5.0}
 
     # Basis set
@@ -68,10 +68,11 @@ def hmqc_cyprinol():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 5c6eb830fbde2d63700844
     spectrum = parfor(
         isotopomer_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hmqc, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, hmqc, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

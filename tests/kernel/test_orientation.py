@@ -8,7 +8,7 @@ nested list.
 
 Ground truth, measured with orientation.m on R2025b, on the Q below:
 [0.1 0.2 0.3], [0.1;0.2;0.3] and reshape([0.1 0.2 0.3],1,1,3) give the same H,
-of Frobenius norm 27506.5979114278, and [0.1 0.2] is refused with
+of Frobenius norm 27505.6244623604, and [0.1 0.2] is refused with
 'euler_angles must be a three-element real vector.'
 
 This file pins that shape of the input and a rank-1 identity. It does not cover
@@ -70,7 +70,7 @@ def test_the_answer_has_the_norm_matlab_measured(rotational_basis):
     """The Frobenius norm the .m printed for the row and the column alike."""
 
     H_row = orientation(rotational_basis, np.array([[0.1, 0.2, 0.3]]))
-    assert np.linalg.norm(_dense(H_row), 'fro') == pytest.approx(27506.5979114278, rel=1e-10)
+    assert np.linalg.norm(_dense(H_row), 'fro') == pytest.approx(27505.6244623604, rel=1e-10)
 
 
 def test_a_rank_one_identity_for_a_column():

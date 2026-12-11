@@ -52,7 +52,7 @@ def cp_acquire_mas_gly():
     bas = {'formalism': 'sphten-liouv', 'approximation': 'IK-0', 'inter_level': 3}
 
     # Algorithmic options ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['disable'] = ['pt']
 
     # Neglect interactions below 200 Hz

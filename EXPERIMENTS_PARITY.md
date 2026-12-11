@@ -6,7 +6,7 @@ See also: [PHYSICS_PARITY.md](PHYSICS_PARITY.md) · [TEST_SUITE.md](TEST_SUITE.m
 
 MATLAB Spinach ships a corpus of example simulations. This page reports, example by example, how far their translation has been validated: whether the Python and the MATLAB versions have each run to completion, whether both have recorded their outputs, and how closely those outputs agree.
 
-**770 examples** · 769 translated · 1 whose MATLAB file upstream has since withdrawn · 661 compared on both sides: 626 agree to ≤ 1e-6, 19 loose (≤ 1e-3) and 16 differ. 27 of the 661 verdicts carry a [note](#notes-on-individual-verdicts).
+**772 examples** · 771 translated · 1 whose MATLAB file upstream has since withdrawn · 661 compared on both sides: 626 agree to ≤ 1e-6, 19 loose (≤ 1e-3) and 16 differ. 27 of the 661 verdicts carry a [note](#notes-on-individual-verdicts).
 
 Run statuses are the latest results merged into the runtime tables, between 2026-10-18 and 2026-11-23 for Python and between 2026-10-18 and 2026-11-19 for MATLAB. Numeric verdicts come from the recorded outputs the comparison table was built from.
 
@@ -14,12 +14,12 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 
 | Run outcome | MATLAB | Python |
 |---|---|---|
-| ✅ runs to completion | 748 (97.1%) | 745 (96.8%) |
+| ✅ runs to completion | 745 (96.5%) | 742 (96.1%) |
 | ❌ raises an error | 2 (0.3%) | 5 (0.6%) |
 | ⏱️ exceeds its time cap | 14 (1.8%) | 15 (1.9%) |
 | 💾 killed at its memory ceiling | 2 (0.3%) | 2 (0.3%) |
 | no .m (no MATLAB file to run) | 1 (0.1%) | 0 (0.0%) |
-| — not yet run | 3 (0.4%) | 3 (0.4%) |
+| — not yet run | 8 (1.0%) | 8 (1.0%) |
 
 | Numeric equivalence | Examples |
 |---|---|
@@ -28,12 +28,12 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | 🟢 CLOSE | 205 |
 | 🟡 LOOSE | 19 |
 | 🔴 DIFFER | 16 |
-| n/a · flagged random | 85 |
+| n/a · flagged random | 82 |
 | n/a · no .m | 1 |
 | not instrumented | 3 |
 | blocked · a run did not finish | 19 |
-| pending | 1 |
-| **Total** | **770** |
+| pending | 6 |
+| **Total** | **772** |
 
 ## By directory
 
@@ -48,11 +48,11 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | [esr_sol_swept](#esr_sol_swept) | 5 | 5 | 5 | 5 | 5 | 4 | 0 | 1 | 0 |
 | [extremes](#extremes) | 7 | 7 | 5 | 5 | 5 | 5 | 0 | 0 | 0 |
 | [fitting](#fitting) | 13 | 13 | 12 | 13 | 12 | 6 | 6 | 0 | 0 |
-| [fundamentals](#fundamentals) | 81 | 81 | 81 | 81 | 41 | 41 | 0 | 0 | 40 |
+| [fundamentals](#fundamentals) | 83 | 83 | 81 | 81 | 41 | 41 | 0 | 0 | 40 |
 | [giant_spin](#giant_spin) | 18 | 18 | 18 | 18 | 18 | 16 | 1 | 1 | 0 |
 | [imaging](#imaging) | 21 | 21 | 21 | 21 | 21 | 20 | 0 | 1 | 0 |
 | [karplus_curves](#karplus_curves) | 2 | 2 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
-| [kinetics](#kinetics) | 14 | 14 | 13 | 14 | 13 | 13 | 0 | 0 | 0 |
+| [kinetics](#kinetics) | 15 | 15 | 13 | 14 | 13 | 13 | 0 | 0 | 0 |
 | [liquid_crystals](#liquid_crystals) | 2 | 2 | 2 | 2 | 2 | 2 | 0 | 0 | 0 |
 | [microfluidics](#microfluidics) | 8 | 8 | 7 | 7 | 7 | 7 | 0 | 0 | 0 |
 | [nmr_diffusion](#nmr_diffusion) | 10 | 10 | 10 | 10 | 10 | 10 | 0 | 0 | 0 |
@@ -67,15 +67,15 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | [nmr_stochastic](#nmr_stochastic) | 2 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |
 | [nmr_zerofield](#nmr_zerofield) | 7 | 7 | 7 | 7 | 7 | 7 | 0 | 0 | 0 |
 | [nqr](#nqr) | 3 | 3 | 3 | 3 | 3 | 3 | 0 | 0 | 0 |
-| [optimal_control](#optimal_control) | 54 | 54 | 49 | 49 | 20 | 12 | 3 | 5 | 33 |
+| [optimal_control](#optimal_control) | 52 | 52 | 46 | 46 | 20 | 12 | 3 | 5 | 30 |
 | [parahydrogen](#parahydrogen) | 9 | 9 | 9 | 9 | 9 | 9 | 0 | 0 | 0 |
 | [quantum_tech](#quantum_tech) | 41 | 40 | 40 | 41 | 38 | 35 | 0 | 3 | 3 |
 | [relaxation_theory](#relaxation_theory) | 40 | 40 | 40 | 40 | 39 | 38 | 0 | 1 | 1 |
-| [shaped_pulses](#shaped_pulses) | 7 | 7 | 7 | 7 | 7 | 7 | 0 | 0 | 0 |
+| [shaped_pulses](#shaped_pulses) | 8 | 8 | 7 | 7 | 7 | 7 | 0 | 0 | 0 |
 | [singlet_states](#singlet_states) | 12 | 12 | 12 | 12 | 11 | 10 | 1 | 0 | 0 |
 | [spin_chemistry](#spin_chemistry) | 15 | 15 | 15 | 15 | 15 | 14 | 1 | 0 | 0 |
 | [visualisation](#visualisation) | 5 | 5 | 5 | 5 | 5 | 5 | 0 | 0 | 0 |
-| **Total** | **770** | **769** | **748** | **745** | **661** | **626** | **19** | **16** | **86** |
+| **Total** | **772** | **771** | **745** | **742** | **661** | **626** | **19** | **16** | **83** |
 
 ## How to read the tables
 
@@ -444,6 +444,8 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | fundamentals/derivative_tests/ | dirdiff_8_rect.m / dirdiff_8_rect.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 4.41× |
 | fundamentals/exchange_coupling/ | yamaguchi.m / yamaguchi.py | ✅ | ✅ / ✅ | ✅ | 🟢 IDENTICAL | 0.000e+00 (J) | 2.61× |
 | fundamentals/ | high_spin_system_1.m / high_spin_system_1.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 6.367e-14 (spectrum) | 20.19× |
+| fundamentals/ | mas_fplanck_powder.m / mas_fplanck_powder.py | ✅ | — / — | — | pending | — | — |
+| fundamentals/ | mas_fplanck_slices.m / mas_fplanck_slices.py | ✅ | — / — | — | pending | — | — |
 | fundamentals/nuclear_structure/ | woods_saxon.m / woods_saxon.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 1.199e-14 (E) | 0.41× |
 | fundamentals/ | nutation_dist_test.m / nutation_dist_test.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 24.84× |
 | fundamentals/operator_tests/ | commutation_1.m / commutation_1.py | ✅ | ✅ / ✅ | ✅ | 🟢 IDENTICAL | 0.000e+00 (Lm) | 89.29× |
@@ -495,7 +497,7 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | fundamentals/tensor_structures/ | polyadic_test_1.m / polyadic_test_1.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 38.46× |
 | fundamentals/tensor_structures/ | polyadic_test_2.m / polyadic_test_2.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.42× |
 | fundamentals/tensor_structures/ | ttrain_test_1.m / ttrain_test_1.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.65× |
-| **Total** | **81 examples** | **81 / 81** | **81 / 81** | **41** | **🟢 41 · 🟡 0 · 🔴 0** | **worst 6.924e-11** | **median 6.46× (n=81)** |
+| **Total** | **83 examples** | **83 / 83** | **81 / 81** | **41** | **🟢 41 · 🟡 0 · 🔴 0** | **worst 6.924e-11** | **median 6.46× (n=81)** |
 
 ## giant_spin
 
@@ -574,7 +576,8 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | kinetics/nonlinear/ | diels_alder_spec.m / diels_alder_spec.py | ✅ | ❌ / ✅ | Python only | blocked · a run did not finish | — | — |
 | kinetics/nonlinear/ | diels_alder_zmag.m / diels_alder_zmag.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 1.102e-15 (traj) | 5.15× |
 | kinetics/ | relayed_hyperpol.m / relayed_hyperpol.py | ✅ | ✅ / ✅ | ✅ | 🟢 CLOSE | 4.076e-12 (result) | 6.44× |
-| **Total** | **14 examples** | **14 / 14** | **13 / 14** | **13** | **🟢 13 · 🟡 0 · 🔴 0** | **worst 1.478e-09** | **median 8.24× (n=13)** |
+| kinetics/ | uf6_collisions.m / uf6_collisions.py | ✅ | — / — | — | pending | — | — |
+| **Total** | **15 examples** | **15 / 15** | **13 / 14** | **13** | **🟢 13 · 🟡 0 · 🔴 0** | **worst 1.478e-09** | **median 8.24× (n=13)** |
 
 ## liquid_crystals
 
@@ -926,13 +929,11 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | optimal_control/bloch_siegert/ | bloch_siegert_b.m / bloch_siegert_b.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.44× |
 | optimal_control/bloch_siegert/ | coote_badcop.m / coote_badcop.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.37× |
 | optimal_control/bloch_siegert/ | coote_goodcop.m / coote_goodcop.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.32× |
+| optimal_control/case_studies/Skinner_JMR_2011/ | toroid_oc_optim.m / toroid_oc_optim.py | ✅ | — / — | — | pending | — | — |
 | optimal_control/case_studies/Smelko_ChemRxiv_2026/ | ct_selective.m / ct_selective.py | ✅ | ⏱️ / ⏱️ | — | n/a · flagged random | — | — |
 | optimal_control/case_studies/Smelko_ChemRxiv_2026/ | mq_conversion.m / mq_conversion.py | ✅ | — / — | — | n/a · flagged random | — | — |
 | optimal_control/case_studies/Smelko_ChemRxiv_2026/ | mq_excitation.m / mq_excitation.py | ✅ | — / — | — | n/a · flagged random | — | — |
 | optimal_control/case_studies/Smelko_ChemRxiv_2026/ | mqmas_efficiency.m / mqmas_efficiency.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 1.011e-14 (efficiency) | 1.34× |
-| optimal_control/case_studies/Tosner_JMR_2009/ | bb_inversion_pulse.m / bb_inversion_pulse.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.44× |
-| optimal_control/case_studies/Tosner_JMR_2009/ | bb_refocusing_pulse.m / bb_refocusing_pulse.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.67× |
-| optimal_control/case_studies/Tosner_JMR_2009/ | coherence_transfer.m / coherence_transfer.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 1.61× |
 | optimal_control/distortions/ | distortions_figure_1.m / distortions_figure_1.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 4.017e-16 (wave_spf) | 2.92× |
 | optimal_control/distortions/ | distortions_figure_2.m / distortions_figure_2.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 3.719e-16 (waveform) | 6.85× |
 | optimal_control/distortions/ | distortions_figure_3.m / distortions_figure_3.py | ✅ | ✅ / ✅ | ✅ | 🟡 LOOSE ⚠️ see note | 6.851e-04 (spectrum) | 5.53× |
@@ -976,7 +977,7 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | optimal_control/steady_orbit/ | solid_effect_dq.m / solid_effect_dq.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 1.13× |
 | optimal_control/steady_orbit/ | solid_effect_int.m / solid_effect_int.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.82× |
 | optimal_control/steady_orbit/ | solid_effect_xix.m / solid_effect_xix.py | ✅ | ✅ / ✅ | — | n/a · flagged random | — | 0.90× |
-| **Total** | **54 examples** | **54 / 54** | **49 / 49** | **20** | **🟢 12 · 🟡 3 · 🔴 5** | **worst 1.679e-02** | **median 1.25× (n=48)** |
+| **Total** | **52 examples** | **52 / 52** | **46 / 46** | **20** | **🟢 12 · 🟡 3 · 🔴 5** | **worst 1.679e-02** | **median 1.25× (n=45)** |
 
 ## parahydrogen
 
@@ -1094,10 +1095,11 @@ Run statuses are the latest results merged into the runtime tables, between 2026
 | shaped_pulses/ | shaped_pulse_chirp_xy.m / shaped_pulse_chirp_xy.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 2.623e-14 (Cx) | 19.52× |
 | shaped_pulses/ | shaped_pulse_fp.m / shaped_pulse_fp.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 3.408e-16 (spectrum) | 20.77× |
 | shaped_pulses/ | shaped_pulse_gaussian.m / shaped_pulse_gaussian.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 2.422e-15 (spectrum) | 21.36× |
+| shaped_pulses/ | shaped_pulse_oia.m / shaped_pulse_oia.py | ✅ | — / — | — | pending | — | — |
 | shaped_pulses/ | shaped_pulse_q5.m / shaped_pulse_q5.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 2.727e-15 (spectrum) | 20.89× |
 | shaped_pulses/ | shaped_pulse_slr.m / shaped_pulse_slr.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 7.931e-14 (Cy) | 19.92× |
 | shaped_pulses/ | shaped_pulse_vg.m / shaped_pulse_vg.py | ✅ | ✅ / ✅ | ✅ | 🟢 TIGHT | 5.429e-15 (spectrum) | 20.99× |
-| **Total** | **7 examples** | **7 / 7** | **7 / 7** | **7** | **🟢 7 · 🟡 0 · 🔴 0** | **worst 7.931e-14** | **median 20.77× (n=7)** |
+| **Total** | **8 examples** | **8 / 8** | **7 / 7** | **7** | **🟢 7 · 🟡 0 · 🔴 0** | **worst 7.931e-14** | **median 20.77× (n=7)** |
 
 ## singlet_states
 

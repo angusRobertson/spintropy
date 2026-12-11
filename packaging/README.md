@@ -90,7 +90,7 @@ Both use **trusted publishing**: GitHub vouches for the workflow run and the
 index issues a short-lived token, so no API token exists anywhere to leak.
 
 Before it builds, the workflow checks that the tag names the family version
-(`v2.13.0` for `version = "2.13.0"`) and runs `check_packaging.py --release`,
+(`v2.13.1` for `version = "2.13.1"`) and runs `check_packaging.py --release`,
 which adds one check to the routine run: no release placeholder (`OWNER-TBD`)
 is left in any `pyproject.toml` value, or in the README a `pyproject.toml`
 names. `build_dists.py` then refuses any wheel over PyPI's 100 MiB per-file
@@ -140,8 +140,8 @@ are skipped, so a run that failed halfway can simply be re-run.
        --extra-index-url https://pypi.org/simple/ spintropy
    ```
 
-3. Tag and push: `git tag v2.13.0 && git push origin v2.13.0`.
+3. Tag and push: `git tag v2.13.1 && git push origin v2.13.1`.
 
 **A version cannot be taken back.** PyPI never accepts the same filename
-twice, even after a file or the whole project is deleted. A broken `2.13.0` is
-followed by a new version, never by a corrected `2.13.0`.
+twice, even after a file or the whole project is deleted. A broken `2.13.1` is
+followed by a new version, never by a corrected `2.13.1`.

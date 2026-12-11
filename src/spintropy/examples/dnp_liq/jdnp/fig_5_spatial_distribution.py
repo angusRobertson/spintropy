@@ -67,7 +67,7 @@ def fig_5_spatial_distribution():
     # Set the exchange coupling
     electron_zeeman_tensor = g2freq(inter['zeeman']['matrix'][1], sys['magnet'])
     electron_zeeman_iso = np.mean(np.diag(electron_zeeman_tensor))
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     proton_zeeman_iso = sys['magnet'] * gamma_1H / (2 * np.pi)
     inter['coupling']['scalar'][1][2] = electron_zeeman_iso + proton_zeeman_iso
 
@@ -84,6 +84,9 @@ def fig_5_spatial_distribution():
     fig = kfigure()
     scale_figure(np.array([1.75, 1.0]))
     ax1, ax2 = fig.subplots(1, 2)
+
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
 
     # XY plane scan, Z=0
     for n in range(len(X)):

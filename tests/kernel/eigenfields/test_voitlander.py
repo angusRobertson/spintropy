@@ -15,18 +15,47 @@ reference is closed-form.
 
 The last tests run the whole of `voitlander` on an anisotropic electron and
 compare with the spectra MATLAB's `voitlander.m` returns for the same triangles
-in Spinach 2.13 with the upstream fix (#657) that keeps unmatched transitions:
+in Spinach at `27dcefef` with the upstream fix (#657) that keeps unmatched transitions:
 a real triangle whose x corner resonates outside the field window, with and
 without the adaptive recursion, and three triangles with hand-made corners.
+One more checks that a recursing call leaves the parameters it was given as
+they were: voitlander.m sets each midpoint's orientation in a copy of its own,
+`parameters12=parameters`.
+
+The last section is what the recursion hands the pool. voitlander.m submits
+each of the four subdivision triangles as a task of its own, with the spin
+system, the parameters and the five operators. The tests check that each loop
+item is one subdivision triangle, three eigensets, that the broadcast is the
+seven arguments and holds no triangle, that its pickled size does not depend
+on how many transitions the corners carry, and that the answer is the four
+recursive calls added in order.
 """
 
 from __future__ import annotations
 
+import importlib
+import operator as python_operator
+import pickle
+
 import numpy as np
 import pytest
 
-from spintropy import assume, basis, create, eigenfields, hamiltonian, orientation, sphtarea, state, voitlander
+from spintropy import (
+    assume,
+    basis,
+    create,
+    eigenfields,
+    hamiltonian,
+    orientation,
+    sphtarea,
+    sphtrsubd,
+    state,
+    voitlander,
+)
 from spintropy.kernel.eigenfields.voitlander import _trint
+
+# The module, whose parfor name the last section replaces with a recorder
+VOITLANDER_MODULE = importlib.import_module('spintropy.kernel.eigenfields.voitlander')
 
 # The positive octant of the unit sphere, and its area
 R1 = np.array([1.0, 0.0, 0.0])
@@ -39,11 +68,11 @@ B_AXIS = np.linspace(0.32, 0.37, 51)
 
 # The spectrum MATLAB's voitlander.m returns for the anisotropic triangle below
 # fmt: off
-MATLAB_SPECTRUM = np.array([1.316539325589835, 1.4842003755304425, 1.5572252031063727, 1.167850711753551,
-                            -1.2811213317377461, -10.092715329930064, 3.2297750873238016, 36.305184321598652,
-                            77.142097637075366, 99.906188133898141, 64.97644012387066, 58.379089555409699,
-                            73.470672224244382, 37.143484191362411, 16.54520588300603, 9.1396167867753189,
-                            5.8244692460062275, 4.0570867241741446])
+MATLAB_SPECTRUM = np.array([1.3165391645921183, 1.4842002397782961, 1.5572252442647299, 1.1678515540081988,
+                            -1.2811169316095683, -10.092706901050365, 3.2297450180728284, 36.30515418832001,
+                            77.142051843868089, 99.906214506866817, 64.976461075186862, 58.379079347698308,
+                            73.470681714743094, 37.143514871635809, 16.545216311797166, 9.1396210361452646,
+                            5.824471366438484, 4.0570879375702704])
 # fmt: on
 
 
@@ -226,26 +255,26 @@ POOR_UNEQUAL_COUNTS = [
 
 # The spectra MATLAB's voitlander.m returns for the three triangles above
 # fmt: off
-MATLAB_SEVERAL_UNMATCHED = np.array([1.1357235348970416, 1.4422582428239441, 2.1046200841593126, 4.1112330386190195,
-                                     0.3442691565876525, -19.640787127767567, 6.0919428618141751, 23.606983118309529,
-                                     59.003390124205247, 83.928791441521255, 44.611525239659358, 52.537801046023198,
-                                     90.487875223058879, 45.555892911186753, 18.863959542722178, 9.7924790442684753,
-                                     5.961458149467366, 4.0158534489064825])
-MATLAB_POOR_EMPTY_CORNER = np.array([1.2243159858188772, 1.3869977822491428, 1.4841021919262747, 1.2423271809943348,
-                                     -0.47879110829052252, -6.4315540454440354, -8.6671053201538033, 27.382181686547359,
-                                     75.178548330147635, 100.96474403291536, 66.494099220595913, 60.160763985361086,
-                                     76.609638782180085, 38.461458327159825, 16.846064218740192, 9.1786691047368105,
-                                     5.7923550454754897, 4.0066519003879417])
-MATLAB_POOR_UNEQUAL_COUNTS = np.array([1.8740098111219765, 2.3679117895110355, 3.3019653221409975, 5.7278558777203612,
-                                       2.6621823267298623, -16.113476400062524, 10.844697423135168, 27.655545121695098,
-                                       58.30920045290005, 83.892799455367097, 57.868258075156973, 58.322026208033442,
-                                       78.816876672573287, 42.22883432595102, 21.813776094210784, 12.034596238955411,
-                                       7.3434160030684312, 5.0198040043426779])
-MATLAB_RECURSED = np.array([2.0534457582612538, 2.6341570895297206, 3.539179815705269, 5.1041754504751706,
-                            8.2894237601355361, 16.201775907493733, 29.955016900131806, 38.722488038245778,
-                            44.385869165732956, 49.924582530491278, 56.304115573688733, 64.004887440451284,
-                            69.563529564203435, 61.491404085949256, 48.235998460514949, 29.401734775238825,
-                            13.975185779231765, 7.8240679639279245])
+MATLAB_SEVERAL_UNMATCHED = np.array([1.1357232155752079, 1.4422577980644213, 2.1046194369759945, 4.1112320414297203,
+                                     0.34426749615467617, -19.640790213062996, 6.0919361293823142, 23.606964732304021,
+                                     59.003339126659831, 83.928824769868783, 44.611541134183817, 52.537770899792029,
+                                     90.487878871249947, 45.555934055312207, 18.863973123127458, 9.7924843648370228,
+                                     5.9614607169445888, 4.0158548796449844])
+MATLAB_POOR_EMPTY_CORNER = np.array([1.2243156383710019, 1.3869972937402153, 1.4841014722558405, 1.242326052870002,
+                                     -0.47879303652144029, -6.4315577872524345, -8.6671139179172432, 27.382160512389259,
+                                     75.178502078381314, 100.96476671260579, 66.494116799446672, 60.160750697460372,
+                                     76.609647597664889, 38.461490565066036, 16.846075108850251, 9.1786735060183453,
+                                     5.7923572272352155, 4.006653142849137])
+MATLAB_POOR_UNEQUAL_COUNTS = np.array([1.874009501047172, 2.367911359991091, 3.3019647019126701, 5.7278549325198638,
+                                       2.6621807780933202, -16.113479208596868, 10.844691515774903, 27.65552981088619,
+                                       58.309159873806685, 83.892819982126767, 57.868269859549706, 58.322007728158646,
+                                       78.816882792339314, 42.228866179968506, 21.813787005307308, 12.034600687018907,
+                                       7.3434182185182211, 5.0198052686782111])
+MATLAB_RECURSED = np.array([2.0534453278541847, 2.6341564461518852, 3.5391787719929373, 5.1041735326639586,
+                            8.289419486294026, 16.201764982453305, 29.955005976707092, 38.722482179012886,
+                            44.385864259707716, 49.924577144393197, 56.304109127597144, 64.004879875209483,
+                            69.563530134570328, 61.491415211771162, 48.236011941992786, 29.401753943685296,
+                            13.975194468535943, 7.8240714874018673])
 # fmt: on
 
 
@@ -283,3 +312,190 @@ def test_the_adaptive_recursion_matches_matlab():
     spec = voitlander(spin_system, parameters, triangle, Ic, Iz, Qc, Qz, Hmw)
     assert np.all(np.abs(np.imag(spec)) == 0)
     assert np.max(np.abs(np.real(spec) - MATLAB_RECURSED)) <= 1e-8 * np.max(np.abs(MATLAB_RECURSED))
+
+
+def test_a_recursing_call_leaves_the_parameters_it_was_given_as_they_were():
+    """voitlander.m: parameters12=parameters, and the same for 23 and 31, so the caller's parameters are not written."""
+
+    # A tolerance at which the octant recurses, and two of its four children after it
+    spin_system, parameters, Ic, Iz, Qc, Qz, Hmw = _anisotropic_electron(20)
+    triangle = _real_corners(spin_system, parameters, Ic, Iz, Qc, Qz, Hmw)
+    given = dict(parameters)
+    b_axis_given = parameters['b_axis'].copy()
+    spec = voitlander(spin_system, parameters, triangle, Ic, Iz, Qc, Qz, Hmw)
+    assert np.any(spec != 0)
+
+    # The same keys in the same order, each holding the object it held, and no orientation among them
+    assert list(parameters) == list(given)
+    assert all(parameters[key] is given[key] for key in given)
+    assert 'orientation' not in parameters
+    assert np.array_equal(parameters['b_axis'], b_axis_given)
+
+
+# --------------------------------------------------------------------------
+# voitlander.m submits each subdivision triangle as its own task: a worker is sent one, never all four
+# --------------------------------------------------------------------------
+
+# The seven keys of an eigenset
+EIGENSET_KEYS = ('xyz', 'tf', 'tm', 'tw', 'pd', 'ti', 'tj')
+
+
+def _parfor_recorder(monkeypatch, stand_in=None):
+    """Record the body, the items, the broadcast and the options of every parfor() call voitlander() makes.
+
+    Each call is forwarded to the real loop, or answered with stand_in when one is given.
+    """
+
+    real_parfor = VOITLANDER_MODULE.parfor
+    calls = []
+
+    def recorder(body, items, broadcast=(), **options):
+        items = list(items)
+        calls.append({'body': body, 'items': items, 'broadcast': broadcast, 'options': options})
+        if stand_in is not None:
+            return stand_in
+        return real_parfor(body, items, broadcast, **options)
+
+    monkeypatch.setattr(VOITLANDER_MODULE, 'parfor', recorder)
+    return calls
+
+
+def _holds_an_eigenset(thing):
+    """Whether a dictionary with a transition field list sits anywhere inside nested lists, tuples and dictionaries."""
+    if isinstance(thing, dict):
+        return 'tf' in thing or any(_holds_an_eigenset(member) for member in thing.values())
+    if isinstance(thing, (list, tuple)):
+        return any(_holds_an_eigenset(member) for member in thing)
+    return False
+
+
+def _eigenset_at(xyz, spin_system, parameters, Ic, Iz, Qc, Qz, Hmw):
+    """The eigenset at a point of the unit sphere, by its colatitude and azimuth."""
+    euler_angles = [0.0, np.arccos(xyz[2]), np.arctan2(xyz[1], xyz[0])]
+    Hz = Iz + orientation(Qz, euler_angles)
+    Hc = Ic + orientation(Qc, euler_angles)
+    return eigenfields(spin_system, dict(parameters, orientation=euler_angles), Hz, Hc, Hmw)
+
+
+def test_each_subdivision_triangle_is_an_item_and_the_broadcast_holds_none(monkeypatch):
+    """The four items are triangles a, b, c and d, three eigensets each; the broadcast is the seven arguments."""
+
+    # A tolerance at which the octant recurses, and two of its four children after it
+    spin_system, parameters, Ic, Iz, Qc, Qz, Hmw = _anisotropic_electron(20)
+    triangle = _real_corners(spin_system, parameters, Ic, Iz, Qc, Qz, Hmw)
+    calls = _parfor_recorder(monkeypatch)
+    voitlander(spin_system, parameters, triangle, Ic, Iz, Qc, Qz, Hmw)
+
+    # Every call hands the pool four triangles and a broadcast with no triangle in it
+    assert len(calls) >= 1
+    for call in calls:
+        assert call['body'] is VOITLANDER_MODULE._voitlander_algorithm
+        assert call['options'] == {'reduction': python_operator.add}
+        assert len(call['items']) == 4
+        for item in call['items']:
+            assert isinstance(item, list) and len(item) == 3
+            assert all(isinstance(corner, dict) and set(corner) == set(EIGENSET_KEYS) for corner in item)
+        assert len(call['broadcast']) == 7
+        assert not _holds_an_eigenset(call['broadcast'][1:])
+
+    # At the top level the broadcast is the caller's own seven arguments, in the integrator's order
+    top = calls[0]
+    for element, argument in zip(top['broadcast'], (spin_system, parameters, Ic, Iz, Qc, Qz, Hmw), strict=True):
+        assert element is argument
+
+    # Triangle d is the three edge midpoints, where sphtrsubd() puts them
+    triangle_a, triangle_b, triangle_c, triangle_d = top['items']
+    middle_12, middle_23, middle_31 = triangle_d
+    for middle, point in zip(triangle_d, sphtrsubd(R1, R2, R3), strict=True):
+        assert np.array_equal(middle['xyz'], np.ravel(point))
+
+    # Triangles a, b and c each keep one corner of the parent and take the two midpoints beside it
+    assert triangle_a[1] is middle_12 and triangle_a[2] is middle_31
+    assert triangle_b[0] is middle_12 and triangle_b[2] is middle_23
+    assert triangle_c[0] is middle_31 and triangle_c[1] is middle_23
+    for kept, corner in zip((triangle_a[0], triangle_b[1], triangle_c[2]), triangle, strict=True):
+        for key in EIGENSET_KEYS:
+            assert np.array_equal(kept[key], corner[key])
+
+    # A midpoint carries the transitions eigenfields() finds at that orientation
+    for middle in triangle_d:
+        reference = _eigenset_at(middle['xyz'], spin_system, parameters, Ic, Iz, Qc, Qz, Hmw)
+        assert middle['tf'].size == reference['tf'].size
+        for key in ('tf', 'tm', 'tw', 'pd', 'tj'):
+            np.testing.assert_allclose(middle[key], reference[key], rtol=1e-9, atol=0.0)
+        assert np.array_equal(middle['ti'], reference['ti'])
+
+    # The midpoint of the x and y corners resonates outside the window, the other two inside it
+    assert [middle['tf'].size for middle in triangle_d] == [0, 1, 1]
+
+
+def _many_roots_vertex(xyz, nroots):
+    """A hand-made corner with nroots transitions, each of a level pair of its own."""
+    fields = np.linspace(0.3320, 0.3360, nroots)
+    identities = [[2 * root, 2 * root + 1, 1] for root in range(nroots)]
+    return _vertex(xyz, fields, [0.25] * nroots, [1.0] * nroots, [1.0] * nroots, [1e-3] * nroots, identities)
+
+
+def test_what_every_worker_is_sent_does_not_grow_with_the_corners(monkeypatch):
+    """Pickled apart from the spin system, the broadcast is as long for corners of 64 transitions as for corners of 2.
+
+    The loop is answered by a zero spectrum here, so that the recursion stops at its first level: what is read is
+    what the call hands the pool.
+    """
+
+    # The same electron and a tolerance that any difference between the two integrals exceeds
+    broadcast_bytes = {}
+    item_bytes = {}
+    for nroots in (2, 64):
+        spin_system, parameters, Ic, Iz, Qc, Qz, Hmw = _anisotropic_electron(1e-300)
+        triangle = [_many_roots_vertex(xyz, nroots) for xyz in (R1, R2, R3)]
+        zero_spectrum = np.zeros(np.shape(parameters['b_axis']), dtype=complex)
+        with monkeypatch.context() as patcher:
+            calls = _parfor_recorder(patcher, stand_in=zero_spectrum)
+            voitlander(spin_system, parameters, triangle, Ic, Iz, Qc, Qz, Hmw)
+        assert len(calls) == 1 and len(calls[0]['items']) == 4
+        apart_from_the_spin_system = [element for element in calls[0]['broadcast'] if element is not spin_system]
+        assert len(apart_from_the_spin_system) == len(calls[0]['broadcast']) - 1
+        broadcast_bytes[nroots] = len(pickle.dumps(apart_from_the_spin_system))
+        item_bytes[nroots] = [len(pickle.dumps(item)) for item in calls[0]['items']]
+
+    # The broadcast does not see the corners; the items that hold a corner of the parent do
+    assert broadcast_bytes[2] == broadcast_bytes[64]
+    for small, large in zip(item_bytes[2][:3], item_bytes[64][:3], strict=True):
+        assert large > small + 62 * 5 * 8
+
+
+def test_the_recursion_is_the_four_subdivision_integrals_added_in_order(monkeypatch):
+    """voitlander.m: spec=fetchOutputs(spec_a)+fetchOutputs(spec_b)+fetchOutputs(spec_c)+fetchOutputs(spec_d)."""
+
+    # A tolerance at which the octant recurses once and none of its children does
+    spin_system, parameters, Ic, Iz, Qc, Qz, Hmw = _anisotropic_electron(50)
+    triangle = _real_corners(spin_system, parameters, Ic, Iz, Qc, Qz, Hmw)
+    calls = _parfor_recorder(monkeypatch)
+    spec = voitlander(spin_system, parameters, triangle, Ic, Iz, Qc, Qz, Hmw)
+    assert len(calls) == 1
+    items, broadcast = calls[0]['items'], calls[0]['broadcast']
+
+    # The body on one item is the integrator on that triangle
+    parts = [voitlander(spin_system, parameters, item, Ic, Iz, Qc, Qz, Hmw) for item in items]
+    assert len(calls) == 1
+    for item, part in zip(items, parts, strict=True):
+        assert np.array_equal(VOITLANDER_MODULE._voitlander_algorithm(item, *broadcast), part)
+
+    # A child that does not recurse returns its Simpson-Richardson value, from the single-triangle integrals
+    first = items[0]
+    middles = [
+        dict(_eigenset_at(np.ravel(point), spin_system, parameters, Ic, Iz, Qc, Qz, Hmw), xyz=np.ravel(point))
+        for point in sphtrsubd(first[0]['xyz'], first[1]['xyz'], first[2]['xyz'])
+    ]
+    subdivided = (
+        _trint(parameters, [first[0], middles[0], middles[2]])
+        + _trint(parameters, [middles[0], first[1], middles[1]])
+        + _trint(parameters, [middles[2], middles[1], first[2]])
+        + _trint(parameters, middles)
+    )
+    np.testing.assert_allclose(parts[0], (4 * subdivided - _trint(parameters, first)) / 3, rtol=1e-9, atol=1e-9)
+
+    # The four are added left to right: the same operands in the same order give the same bits
+    assert np.any(spec != 0)
+    assert np.array_equal(spec, ((parts[0] + parts[1]) + parts[2]) + parts[3])

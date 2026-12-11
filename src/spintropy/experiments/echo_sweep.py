@@ -1,17 +1,19 @@
 """
 Two-pulse echo-detected frequency-swept experiment, static or under
-magic angle spinning, in Hilbert space, written for the EPR case of
+magic angle spinning, in Hilbert or Liouville space, for the EPR case of
 a spinning P1 centre in diamond. Two pulses of equal duration are
 separated by a delay, the carrier is stepped across the sweep, and
-the complex echo integral is returned at each carrier offset. The
-sequence steps through the Hamiltonian rotor stack supplied by the
-singlerot context: at each time step, the stack element nearest
+the complex echo integral is returned at each carrier offset.
+In Hilbert space the sequence steps through the Hamiltonian stack
+supplied by singlerot: at each time step, the stack element nearest
 to the rotor phase at the middle of the step is used, the phase de-
 creasing with time for a positive rate as in the Liouville space
 branch of singlerot, and only the elements visited are exponen-
 tiated. The rotor phase at the start of the sequence, which stands
 in for the crystallite azimuth about the rotor axis, is averaged
-over. The coherence pathway of the pulsed spin (-1 after the first
+over. In Liouville space, singlerot builds the Fokker-Planck
+generator and handles powder rotor-phase averaging; only the echo
+detection window is sampled. The coherence pathway (-1 after the first
 pulse, +1 after the second) is selected in place of a phase cycle.
 
 Syntax:
@@ -23,9 +25,11 @@ Parameters:
     parameters['spins']     - one-element list naming the spin
                               the pulses are applied to, e.g. ['E']
 
-    parameters['rho0']      - initial state, a density matrix
+    parameters['rho0']      - initial density matrix (Hilbert) or state
+                              vector (Liouville)
 
-    parameters['coil']      - detection state, a density matrix
+    parameters['coil']      - detection matrix (Hilbert) or vector
+                              (Liouville)
 
     parameters['pulse_dur'] - duration of each pulse, seconds
 
@@ -38,32 +42,31 @@ Parameters:
     parameters['echo_win']  - echo integration window after the end
                               of the second pulse, seconds
 
-    parameters['timestep']  - propagation time step, seconds; the
-                              pulses, the delay, and the echo win-
-                              dow are rounded to whole steps
+    parameters['timestep']  - time step, seconds; in Hilbert space
+                              pulses, delay, and window are rounded
+                              to steps; in Liouville space only the
+                              echo window is sampled
 
     parameters['rate']      - spinning rate, Hz, zero for a static
                               sample
 
-    parameters['nphases']   - number of rotor phases at the start
-                              of the sequence to average over
+    parameters['nphases']   - Hilbert only: number of initial rotor
+                              phases to average over
 
     parameters['sweep']     - width of the carrier sweep, Hz
 
     parameters['npoints']   - number of carrier offsets, placed on
                               the ft_axis grid of the sweep
 
-    parameters['spc_dim']   - number of elements in the rotor stack,
-                              received from context function
+    parameters['spc_dim']   - number of rotor grid points supplied
+                              by singlerot
 
-    H  - list of Hamiltonian matrices, one for each rotor phase,
-         received from context function
+    H  - Hilbert: list of rotor-phase Hamiltonians; Liou-
+         ville: rotor-augmented Fokker-Planck generator
 
-    R  - relaxation superoperator, received from context function,
-         not used
+    R  - relaxation superoperator, used in Liouville space
 
-    K  - kinetics superoperator, received from context function,
-         not used
+    K  - kinetics superoperator, used in Liouville space
 
 Outputs:
 
@@ -108,31 +111,33 @@ import numpy as np
 import scipy.sparse as sps
 import scipy.sparse.linalg as spla
 
-from spintropy import coherence, ft_axis, operator, propagator
+from spintropy import Polyadic, cheap_norm, coherence, ft_axis, operator, propagator, step
+from spintropy.kernel.backend import get_backend, is_gpu, issparse_any, to_cpu, to_gpu
+from spintropy.kernel.overloads.polyadic.allfinite import allfinite
 
 
-# DIV: cee0b12d5abac46a4dfc2f
 def echo_sweep(
     spin_system: dict,
     parameters: dict,
-    H: list[sps.spmatrix | np.ndarray],
-    R: object = None,
-    K: object = None,
+    H: list[sps.spmatrix | np.ndarray] | sps.spmatrix | np.ndarray | Polyadic,
+    R: object,
+    K: object,
 ) -> np.ndarray:
-    """Two-pulse echo-detected frequency-swept experiment on a rotor stack.
+    """Two-pulse echo-detected frequency-swept experiment on a rotor stack or a Fokker-Planck generator.
 
     Parameters
     ----------
     spin_system : dict
-        Spinach spin system dictionary, zeeman-hilb formalism.
+        Spinach spin system dictionary, zeeman-hilb, zeeman-liouv or sphten-liouv formalism.
     parameters : dict
         Sequence parameters (see module docstring).
-    H : list
-        Hamiltonian rotor stack, one matrix per rotor phase.
+    H : list, matrix or Polyadic
+        Hilbert space: Hamiltonian rotor stack, one matrix per rotor phase.
+        Liouville space: rotor-augmented Fokker-Planck generator.
     R : object
-        Relaxation superoperator, not used.
+        Relaxation superoperator, used in Liouville space.
     K : object
-        Kinetics superoperator, not used.
+        Kinetics superoperator, used in Liouville space.
 
     Returns
     -------
@@ -141,7 +146,62 @@ def echo_sweep(
     """
 
     # Check consistency
-    _grumble(spin_system, parameters, H)
+    _grumble(spin_system, parameters, H, R, K)
+
+    # Fokker-Planck singlerot supplies a rotor-augmented Liouvillian
+    if spin_system['bas']['formalism'] in ('sphten-liouv', 'zeeman-liouv'):
+        # Carrier offsets and microwave operators in the rotor-augmented space
+        # DIV: e786f832db08fefa06d895
+        npoints = int(parameters['npoints'])
+        offsets = ft_axis(0, parameters['sweep'], npoints)
+        spc_unit = sps.eye(int(parameters['spc_dim']), format='csc')
+        sx = sps.kron(spc_unit, operator(spin_system, 'Lx', parameters['spins'][0]), format='csc')
+        sz = sps.kron(spc_unit, operator(spin_system, 'Lz', parameters['spins'][0]), format='csc')
+        L = H + 1j * R + 1j * K
+
+        # Keep the detection state and accumulator on the propagator device
+        # KEEP: dd0486dc5494be84a10845
+        coil = parameters['coil']
+        echo = np.zeros(npoints, dtype=complex)
+        if 'gpu' in spin_system['sys']['enable']:
+            coil = to_gpu(coil)
+            echo = to_gpu(echo)
+        echo_steps = int(_round_half_away(parameters['echo_win'] / parameters['timestep']))
+        for k in range(npoints):
+            # The free generator and the finite-pulse generator at this carrier
+            L0 = L + 2 * np.pi * offsets[k] * sz
+            Lp = L0 + 2 * np.pi * parameters['pulse_frq'] * sx
+
+            # First pulse, coherence selection, and interpulse delay
+            rho = step(spin_system, Lp, parameters['rho0'], parameters['pulse_dur'])
+            rho = coherence(spin_system, rho, [[parameters['spins'][0], -1]])
+            if parameters['tau'] > 0:
+                # Match the CPU or GPU norm used by step for long delays
+                if ('gpu' in spin_system['sys']['enable']) and (not isinstance(L0, Polyadic)):
+                    generator_norm = _norm_inf(L0)
+                else:
+                    generator_norm = cheap_norm(L0)
+                nsteps = max(1, int(np.ceil(generator_norm * parameters['tau'] / 2e4)))
+                for n in range(nsteps):
+                    rho = step(spin_system, L0, rho, parameters['tau'] / nsteps)
+
+            # Second pulse and refocused coherence
+            rho = step(spin_system, Lp, rho, parameters['pulse_dur'])
+            rho = coherence(spin_system, rho, [[parameters['spins'][0], +1]])
+
+            # Only the finite detection window requires time samples
+            for n in range(echo_steps):
+                rho = step(spin_system, L0, rho, parameters['timestep'])
+                echo[k] = echo[k] + _overlap(coil, rho)
+
+        # Echo integral has units of signal times seconds
+        echo = echo * parameters['timestep']
+
+        # Return the completed spectrum to CPU memory for powder averaging
+        if is_gpu(echo):
+            echo = to_cpu(echo)
+
+        return echo
 
     # Carrier offsets across the sweep
     offsets = ft_axis(0, parameters['sweep'], int(parameters['npoints']))
@@ -240,12 +300,35 @@ def _round_half_away(values: np.ndarray | float) -> np.ndarray:
     return np.copysign(magnitude, values)
 
 
+# DIV: 85b5c274212f01b334a369
+def _overlap(coil: object, rho: object) -> object:
+    """The scalar product of the detection state with the state, as one number on the device of the state."""
+
+    # The product of a conjugated column with a column has one element
+    return (coil.conj().T @ rho).reshape(-1)[0]
+
+
+def _norm_inf(matrix: object) -> float:
+    """The infinity-norm, the largest absolute row sum."""
+
+    # Sparse and dense storage have separate norm routines, and the cheapest norm of a device array is this one
+    if sps.issparse(matrix):
+        return float(spla.norm(matrix, np.inf))
+    if is_gpu(matrix):
+        return float(cheap_norm(matrix))
+    return float(np.linalg.norm(np.asarray(matrix), np.inf))
+
+
 # DIV: da6eb24bc20fea6e061a02
 def _is_numeric(value: object) -> bool:
     """True for a numeric type; the test reads the type, so it is false for a boolean."""
 
-    # Sparse matrices carry their type in the dtype
-    if sps.issparse(value):
+    # A polyadic stands for a numeric matrix
+    if isinstance(value, Polyadic):
+        return True
+
+    # Sparse matrices and device arrays carry their type in the dtype
+    if issparse_any(value) or is_gpu(value):
         return np.issubdtype(value.dtype, np.number)
 
     # Logical values are not numeric
@@ -263,12 +346,21 @@ def _is_real_scalar(value: object) -> bool:
     return _is_numeric(value) and not np.iscomplexobj(value) and not sps.issparse(value) and np.ndim(value) == 0
 
 
-def _all_finite(matrix: np.ndarray | sps.spmatrix) -> bool:
+def _all_finite(matrix: object) -> bool:
     """True when every nonzero element is finite."""
+
+    # A polyadic answers for its cores, prefixes and suffixes
+    if isinstance(matrix, Polyadic):
+        return bool(allfinite(matrix))
 
     # Only the stored elements of a sparse matrix can be non-finite
     if sps.issparse(matrix):
         return bool(np.all(np.isfinite(matrix.data)))
+
+    # A device array is tested where it lives
+    if is_gpu(matrix):
+        xp = get_backend().xp
+        return bool(xp.all(xp.isfinite(matrix.data if issparse_any(matrix) else matrix)))
     return bool(np.all(np.isfinite(np.asarray(matrix))))
 
 
@@ -290,8 +382,96 @@ def _norm_one(matrix: object) -> float:
     return float(np.linalg.norm(np.atleast_2d(np.asarray(matrix)), 1))
 
 
-def _grumble(spin_system: dict, parameters: dict, H: list) -> None:
+def _is_square_matrix(value: object) -> bool:
+    """True for a numeric matrix, sparse matrix or polyadic with two equal dimensions."""
+
+    # A matrix has a two-element shape
+    if (not _is_numeric(value)) or (not hasattr(value, 'shape')) or (len(value.shape) != 2):
+        return False
+    return value.shape[0] == value.shape[1]
+
+
+def _is_finite_real_scalar(value: object) -> bool:
+    """True for a single finite number of a real numeric type."""
+
+    # Finiteness is only asked of a scalar
+    return _is_real_scalar(value) and bool(np.isfinite(value))
+
+
+def _grumble(spin_system: dict, parameters: dict, H: object, R: object, K: object) -> None:
     """Consistency enforcement for echo_sweep inputs."""
+    if spin_system['bas']['formalism'] in ('sphten-liouv', 'zeeman-liouv'):
+        # DIV: c726b92c6916ab7a1b2542
+        if (
+            (not _is_square_matrix(H))
+            or (not _is_square_matrix(R))
+            or (not _is_square_matrix(K))
+            or (tuple(H.shape) != tuple(R.shape))
+            or (tuple(H.shape) != tuple(K.shape))
+            or (not _all_finite(H))
+            or (not _all_finite(R))
+            or (not _all_finite(K))
+        ):
+            raise ValueError('H, R, and K must be finite, square, equal-sized matrices.')
+
+        required = [
+            'spc_dim',
+            'spins',
+            'rho0',
+            'coil',
+            'pulse_dur',
+            'pulse_frq',
+            'tau',
+            'echo_win',
+            'timestep',
+            'sweep',
+            'npoints',
+        ]
+        for name in required:
+            if name not in parameters:
+                raise ValueError(f'parameters.{name} is required for echo_sweep.')
+        # DIV: f7316cd547e03247ce5909
+        if (
+            (not _is_finite_real_scalar(parameters['spc_dim']))
+            or (np.mod(parameters['spc_dim'], 1) != 0)
+            or (parameters['spc_dim'] <= 0)
+        ):
+            raise ValueError('parameters.spc_dim must be a positive real integer.')
+        if (
+            (not isinstance(parameters['spins'], list))
+            or (len(parameters['spins']) != 1)
+            or (not isinstance(parameters['spins'][0], str))
+            or (len(parameters['spins'][0]) == 0)
+        ):
+            raise ValueError('parameters.spins must contain one pulsed isotope.')
+        if np.mod(H.shape[0], parameters['spc_dim']) != 0:
+            raise ValueError('Liouvillian dimension must be divisible by parameters.spc_dim.')
+        for name in ('rho0', 'coil'):
+            # DIV: 5462a9d4a91aa84bf7a873
+            state_vec = parameters[name]
+            if (
+                (not _is_numeric(state_vec))
+                or (not hasattr(state_vec, 'shape'))
+                or (not ((len(state_vec.shape) == 1) or ((len(state_vec.shape) == 2) and (state_vec.shape[1] == 1))))
+                or (state_vec.shape[0] != H.shape[0])
+                or (not _all_finite(state_vec))
+            ):
+                raise ValueError(f'parameters.{name} must be a finite rotor-augmented state.')
+        for name in ('pulse_dur', 'pulse_frq', 'echo_win', 'timestep', 'sweep'):
+            if (not _is_finite_real_scalar(parameters[name])) or (parameters[name] <= 0):
+                raise ValueError(f'parameters.{name} must be a finite positive real scalar.')
+        if (not _is_finite_real_scalar(parameters['tau'])) or (parameters['tau'] < 0):
+            raise ValueError('parameters.tau must be a finite non-negative real scalar.')
+        if (
+            (not _is_finite_real_scalar(parameters['npoints']))
+            or (np.mod(parameters['npoints'], 1) != 0)
+            or (parameters['npoints'] <= 2)
+        ):
+            raise ValueError('parameters.npoints must be a real integer greater than 2.')
+        if _round_half_away(parameters['echo_win'] / parameters['timestep']) < 1:
+            raise ValueError('parameters.echo_win must contain at least one time sample.')
+
+        return
     if spin_system['bas']['formalism'] != 'zeeman-hilb':
         raise ValueError('this function is only available in zeeman-hilb formalism.')
     if 'spc_dim' not in parameters:

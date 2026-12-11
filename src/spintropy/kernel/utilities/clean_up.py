@@ -106,7 +106,7 @@ def clean_up(
         The cleaned-up array.
     """
 
-    # Skip opium objects
+    # Skip implicit identities
     if isinstance(a, Opium):
         return a
 
@@ -129,7 +129,8 @@ def clean_up(
             a.suffix[n] = clean_up(spin_system, a.suffix[n], nonzero_tol)
         for n in range(len(a.cores)):
             for k in range(len(a.cores[n])):
-                a.cores[n][k] = clean_up(spin_system, a.cores[n][k], nonzero_tol)
+                if not callable(a.cores[n][k]):
+                    a.cores[n][k] = clean_up(spin_system, a.cores[n][k], nonzero_tol)
         return a
 
     # Check consistency

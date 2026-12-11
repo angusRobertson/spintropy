@@ -1,6 +1,6 @@
 # Publish the Spintropy distribution family to PyPI.
 #
-#   git tag v2.13.0 && git push origin v2.13.0  -> PyPI
+#   git tag v2.13.1 && git push origin v2.13.1  -> PyPI
 #   Actions -> release -> Run workflow          -> TestPyPI, as a rehearsal
 #
 # One tag publishes seven distributions: spintropy-lite (the code), the four

@@ -183,7 +183,7 @@ def example_spin_system():
     sys_spec['magnet'] = 14.08
     electron_zeeman_tensor = g2freq(inter['zeeman']['matrix'][1], sys_spec['magnet'])
     electron_zeeman_iso = np.mean(np.diag(electron_zeeman_tensor))
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     inter['coupling']['scalar'][1][2] = electron_zeeman_iso + sys_spec['magnet'] * gamma_1H / (2 * np.pi)
     grid = np.linspace(-30, 30, 30)
     inter['coordinates'][0] = np.array([grid[3], 0.0, grid[21]])
@@ -349,7 +349,7 @@ def _fig_5_broadcast():
     # The exchange coupling
     electron_zeeman_tensor = g2freq(inter['zeeman']['matrix'][1], sys_spec['magnet'])
     electron_zeeman_iso = np.mean(np.diag(electron_zeeman_tensor))
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     inter['coupling']['scalar'][1][2] = electron_zeeman_iso + sys_spec['magnet'] * gamma_1H / (2 * np.pi)
     return sys_spec, inter, bas, parameters, np.linspace(-30, 30, 30)
 

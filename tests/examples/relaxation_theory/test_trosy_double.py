@@ -14,13 +14,12 @@ The example is in the seconds tier and runs here in full, once, with
 ``create``, ``plot_1d`` and ``spinach_capture`` wrapped to record what they are
 handed and in which order.
 
-MATLAB reference: the parity capture file for this example, captured by MATLAB
-R2026a from a copy of ``trosy_double.m`` with
-``spinach_capture('spectrum',spectrum)`` appended after the second run. The
-real part of that spectrum has its four local maxima of prominence above 0.5
-at MATLAB indices 3599, 3868, 4136 and 11488; the values below are read from
-that file. The with-proton-DD spectrum has 7.316, 15.21 and 2.089 at the first
-three of those points.
+MATLAB reference: a run by MATLAB R2025b of a copy of ``trosy_double.m`` that
+saves ``spectrum`` after each of the two runs. The real part of the second
+spectrum has its four local maxima of prominence above 0.5 at MATLAB indices
+3548, 3816, 4085 and 11435; the values below are read from that run. The
+with-proton-DD spectrum has 7.313, 15.21 and 2.089 at the first three of those
+points.
 
 Coverage: SCOPE31-PARTIAL -- both simulations run, the second against MATLAB's
 captured spectrum; the first (with-proton-DD) spectrum is checked only for
@@ -41,9 +40,9 @@ import pytest
 
 from spintropy.examples.relaxation_theory import trosy_double as module
 
-MATLAB_PEAK_INDICES = [3598, 3867, 4135, 11487]
-MATLAB_PEAK_HEIGHTS = [8.034851884750864, 15.84390628568563, 8.037933227973665, 1.0654589652956505]
-MATLAB_SPECTRUM_NORM = 164.23316857312585
+MATLAB_PEAK_INDICES = [3547, 3815, 4084, 11434]
+MATLAB_PEAK_HEIGHTS = [8.035641621019407, 15.839931779944656, 8.03320352318856, 1.0657387811191261]
+MATLAB_SPECTRUM_NORM = 164.21602687969749
 
 CARBON_AXIS_LABEL = '$^{13}$C chemical shift, ppm'
 
@@ -135,10 +134,10 @@ def test_the_second_build_drops_only_the_two_proton_coordinates(example_run):
 
 
 def test_the_captured_spectrum_is_matlabs_no_proton_dd_spectrum(example_run):
-    """The capture follows the second run, as in the instrumented .m; values from MATLAB R2026a.
+    """The capture follows the second run, as in the instrumented .m; values from MATLAB R2025b.
 
-    rtol 1e-8: the measured agreement with this capture is 5.7e-10 at each of
-    the four peaks, 2.6e-10 on the norm and 5.7e-10 over the whole spectrum
+    rtol 1e-8: the measured agreement with MATLAB's spectrum is 2.0e-14 at the
+    four peaks, 1.0e-14 on the norm and 3.2e-14 over the whole spectrum
     relative to its maximum. The with-proton-DD spectrum misses it by 0.74 at
     the third peak.
     """

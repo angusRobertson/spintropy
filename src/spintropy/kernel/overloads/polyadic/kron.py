@@ -64,17 +64,19 @@ def kron(a: Polyadic | Opium | np.ndarray | sps.spmatrix, b: Polyadic | Opium | 
     # Put the new term inside the polyadic structure
     if isinstance(a, Polyadic) and (not isinstance(b, Polyadic)) and len(a.prefix) == 0 and len(a.suffix) == 0:
         # Append b to core lists of a
-        a = copy.deepcopy(a)
+        c = copy.deepcopy(a)
         for n in range(len(a.cores)):
-            a.cores[n] = a.cores[n] + [b]
-        c = a
+            c.cores[n] = c.cores[n] + [b]
+            c.core_dims[n] = c.core_dims[n] + [None]
+            c.core_adj[n] = c.core_adj[n] + [None]
 
     elif (not isinstance(a, Polyadic)) and isinstance(b, Polyadic) and len(b.prefix) == 0 and len(b.suffix) == 0:
         # Prepend a to core lists of b
-        b = copy.deepcopy(b)
+        c = copy.deepcopy(b)
         for n in range(len(b.cores)):
-            b.cores[n] = [a] + b.cores[n]
-        c = b
+            c.cores[n] = [a] + c.cores[n]
+            c.core_dims[n] = [None] + c.core_dims[n]
+            c.core_adj[n] = [None] + c.core_adj[n]
 
     else:
         # Make a nested polyadic

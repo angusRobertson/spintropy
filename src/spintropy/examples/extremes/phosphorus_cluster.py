@@ -103,7 +103,7 @@ def phosphorus_cluster():
     bas['sym_spins'] = [[7, 8, 9], [16, 17, 18], [25, 26, 27]]
 
     # Greedy parallelisation ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

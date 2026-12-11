@@ -193,10 +193,11 @@ def voitlander(
     if np.linalg.norm(np.ravel(spec_dir - spec_sub), 2) > int_tol:
         # Compute the four triangles of the subdivision via asynchronous recursion
         # DIV: be781c8c2763da0428d50e
+        # KEEP: 49f60670d24c38637bec38
         spec = parfor(
             _voitlander_algorithm,
-            range(4),
-            ([triangle_a, triangle_b, triangle_c, triangle_d], spin_system, parameters, Ic, Iz, Qc, Qz, Hmw),
+            [triangle_a, triangle_b, triangle_c, triangle_d],
+            (spin_system, parameters, Ic, Iz, Qc, Qz, Hmw),
             reduction=operator.add,
         )
 
@@ -208,8 +209,7 @@ def voitlander(
 
 
 def _voitlander_algorithm(
-    n: int,
-    subtriangles: list[list[dict]],
+    subtriangle: list[dict],
     spin_system: dict,
     parameters: dict,
     Ic: np.ndarray | sps.spmatrix,
@@ -222,10 +222,9 @@ def _voitlander_algorithm(
 
     Parameters
     ----------
-    n : int
-        Index of the subdivision triangle, 0 to 3.
-    subtriangles : list of list of dict
-        The four subdivision triangles, a/b/c/d in order.
+    subtriangle : list of dict
+        Three eigenset dictionaries, one per corner of the subdivision
+        triangle.
     spin_system : dict
         Spinach spin system data structure.
     parameters : dict
@@ -243,7 +242,7 @@ def _voitlander_algorithm(
         Spectrum integral over the subdivision triangle.
     """
 
-    return voitlander(spin_system, parameters, subtriangles[n], Ic, Iz, Qc, Qz, Hmw)
+    return voitlander(spin_system, parameters, subtriangle, Ic, Iz, Qc, Qz, Hmw)
 
 
 def _trint(parameters: dict, triangle: list[dict]) -> np.ndarray:

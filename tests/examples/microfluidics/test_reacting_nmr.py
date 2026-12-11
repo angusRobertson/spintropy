@@ -32,8 +32,14 @@ acquisition shortened from 4096 steps to eight. Everything else --
 the apodisation, the Fourier transform and the plots -- is the example's text
 running on real objects.
 
+The acquisition `parfor` is handed one item for each acquisition, its second
+and the one N x 1 column of the spin trajectory it starts from, and a broadcast
+that holds neither the trajectory nor its time grid: the broadcast goes to
+every worker, and an acquisition reads one column of the 201.
+
 Coverage: SCOPE31-PARTIAL -- the trajectory preallocation, its first column,
-the interpolants' options, the reach of the acquisition stage and the capture.
+the interpolants' options, the items and the broadcast of the acquisition
+loop, the reach of the acquisition stage and the capture.
 The spectrum is not checked against MATLAB here.
 """
 
@@ -41,6 +47,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import pickle
 
 import numpy as np
 import pytest
@@ -212,7 +219,7 @@ def test_the_stand_in_keeps_the_example_formalism(recorded):
 def test_the_spin_trajectory_has_one_row_per_state_and_one_column_per_time(recorded):
     """`chem_traj=zeros([numel(eta) chem_nsteps+1])` -- numel of an N x 1 column is N."""
     dimension = recorded['spin_system']['bas']['basis'].shape[0]
-    spin_traj = _broadcast(recorded, 'spin_traj')
+    spin_traj = recorded['capture']['chem_traj']
     assert isinstance(spin_traj, np.ndarray)
     assert spin_traj.shape == (dimension, CHEM_NSTEPS + 1)
     assert spin_traj.dtype == complex
@@ -234,14 +241,14 @@ def test_the_first_column_is_the_concentration_weighted_initial_condition(record
         + C0 * state(spin_system, 'Lz', parts[2]).toarray()
         + D0 * state(spin_system, 'Lz', parts[3]).toarray()
     )
-    spin_traj = _broadcast(recorded, 'spin_traj')
+    spin_traj = recorded['capture']['chem_traj']
     np.testing.assert_allclose(spin_traj[:, [0]], expected, rtol=1e-12, atol=0.0)
     assert np.count_nonzero(expected) > 0
 
 
 def test_the_chemistry_loop_fills_every_column(recorded):
     """The .m's 200 two-point Lie steps ran; no column was left at zero."""
-    spin_traj = _broadcast(recorded, 'spin_traj')
+    spin_traj = recorded['capture']['chem_traj']
     assert np.all(np.any(spin_traj != 0.0, axis=0))
     assert np.all(np.isfinite(spin_traj))
 
@@ -250,17 +257,62 @@ def test_the_detection_state_is_what_state_returns(recorded):
     """The .m's `Hp=state(spin_system,'L+','1H')` goes to the body as the sparse
     N x 1 column the spin trajectory's columns are compared against."""
     Hp = _broadcast(recorded, 'Hp')
-    spin_traj = _broadcast(recorded, 'spin_traj')
     assert sps.issparse(Hp)
-    assert Hp.shape == (spin_traj.shape[0], 1)
+    assert all(Hp.shape == eta.shape for _, eta in recorded['parfor']['items'])
 
 
 def test_every_acquisition_ran_and_reached_the_capture(recorded):
     """The .m's `parfor n=0:18`, nineteen FIDs, zero-filled to 16384 by its `fft(fids,16384,2)`."""
-    assert recorded['parfor']['items'] == list(range(19))
+    assert [n for n, _ in recorded['parfor']['items']] == list(range(19))
     specs = recorded['capture']['specs']
     assert specs.shape == (19, 16384)
     assert np.all(np.isfinite(specs))
+
+
+def test_each_acquisition_is_sent_its_second_and_the_one_column_it_starts_from(recorded):
+    """`eta=chem_traj(:,chem_time_grid==n)` for `n=0:18`: every acquisition second is a point of the
+    chemistry grid, and the item of acquisition n holds n and the N x 1 column of the spin trajectory
+    at that point."""
+    chem_time_grid = recorded['capture']['chem_time_grid']
+    spin_traj = recorded['capture']['chem_traj']
+    items = recorded['parfor']['items']
+    assert len(items) == 19
+    assert all(isinstance(item, tuple) and len(item) == 2 for item in items)
+    for number, (n, eta) in enumerate(items):
+        column = int(np.flatnonzero(chem_time_grid == number)[0])
+        assert n == number
+        assert column == 10 * number
+        assert isinstance(eta, np.ndarray)
+        assert eta.shape == (spin_traj.shape[0], 1)
+        assert eta.tobytes() == spin_traj[:, [column]].tobytes()
+    assert len({eta.tobytes() for _, eta in items}) == 19
+
+
+def test_the_broadcast_holds_neither_the_trajectory_nor_its_time_grid(recorded):
+    """Every worker is sent the broadcast, and no acquisition reads more of the trajectory than its
+    own column: one element for each parameter the body takes after its item, none of them the
+    trajectory, its grid, or an array as long as either."""
+    broadcast = recorded['parfor']['broadcast']
+    spin_traj = recorded['capture']['chem_traj']
+    names = list(inspect.signature(reacting_fid).parameters)
+    assert names[0] == 'acquisition'
+    assert 'spin_traj' not in names and 'chem_time_grid' not in names
+    assert len(broadcast) == len(names) - 1
+    assert _broadcast(recorded, 'spin_system')['bas']['formalism'] == 'sphten-liouv'
+    for element in broadcast:
+        if isinstance(element, np.ndarray):
+            assert CHEM_NSTEPS + 1 not in element.shape
+            assert element.shape != (spin_traj.shape[0], 1)
+        assert element is not spin_traj
+        assert element is not recorded['capture']['chem_time_grid']
+
+
+def test_an_item_is_one_column_and_not_the_trajectory(recorded):
+    """Pickled, an item is one complex column and a little framing: under a hundredth of the 201 columns."""
+    spin_traj = recorded['capture']['chem_traj']
+    sizes = [len(pickle.dumps(item)) for item in recorded['parfor']['items']]
+    assert max(sizes) < 16 * spin_traj.shape[0] + 512
+    assert max(sizes) < len(pickle.dumps(spin_traj)) // 100
 
 
 def test_the_captured_chem_traj_is_the_spin_trajectory(recorded):
@@ -269,6 +321,7 @@ def test_the_captured_chem_traj_is_the_spin_trajectory(recorded):
     trajectory the .m first gave that name."""
     capture = recorded['capture']
     assert sorted(capture) == ['chem_time_grid', 'chem_traj', 'specs']
-    assert capture['chem_traj'] is _broadcast(recorded, 'spin_traj')
+    assert capture['chem_traj'].dtype == complex
+    assert all(eta.tobytes() == capture['chem_traj'][:, [10 * n]].tobytes() for n, eta in recorded['parfor']['items'])
     assert capture['chem_traj'].shape[1] == CHEM_NSTEPS + 1
     assert capture['chem_traj'].shape[0] == recorded['spin_system']['bas']['basis'].shape[0]

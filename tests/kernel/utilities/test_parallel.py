@@ -31,6 +31,7 @@ Coverage: FULL for the public surface — ``parfor``,
 from __future__ import annotations
 
 import ast
+import gc
 import importlib
 import os
 import pickle
@@ -42,6 +43,7 @@ import time
 import tomllib
 import types
 import warnings
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -3872,3 +3874,408 @@ class TestWorkersWriteOutWhatTheyPrint:
         # The same workers serve the next loop
         assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
         assert parallel._POOL is pool
+
+
+# --- What the client holds after a failed call, and a worker at a payload hand-over ---
+
+
+def _fail_first_while_the_others_hold_a_block_algorithm(item):
+    """Fail on the first item after a moment, while every other item, which carries an array of its own, is asleep."""
+    number, block = item
+    if number == 0:
+        time.sleep(0.2)
+        raise ValueError('body failure')
+    time.sleep(5)
+    return float(block[0])
+
+
+def _light_blocks_then_two_heavy(width):
+    """One array of eight numbers for each worker of the pool, then two of 32 MiB, which no pipe holds."""
+    light = [np.full(8, float(number)) for number in range(width)]
+    return light + [np.full(2**22, float(width + extra)) for extra in range(2)]
+
+
+# A failed loop over heavy items in a script of its own, which then collects, loops again and ends
+_HEAVY_ITEMS_FAIL_THEN_EXIT = """
+import gc
+import time
+import weakref
+
+import numpy
+from spintropy import parfor, poolsize
+
+
+def body(item):
+    number, block = item
+    if number == 0:
+        time.sleep(0.2)
+        raise ValueError('body failure')
+    time.sleep(5)
+    return float(block[0])
+
+
+def double(number):
+    return 2 * number
+
+
+if __name__ == '__main__':
+    width = poolsize()
+    blocks = [numpy.full(8, float(number)) for number in range(width)]
+    blocks += [numpy.full(2**22, float(width + extra)) for extra in range(2)]
+    count = len(blocks)
+    held = [weakref.ref(block) for block in blocks]
+    try:
+        parfor(body, list(zip(range(count), blocks, strict=True)))
+    except ValueError:
+        print('the body failed', flush=True)
+    del blocks
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(reference() is not None for reference in held):
+        gc.collect()
+        time.sleep(0.05)
+    print('still held', sum(reference() is not None for reference in held), flush=True)
+    print('next loop', parfor(double, range(4)), flush=True)
+"""
+
+# The same failed loop in a script that leaves SIGPIPE at its default action, which is to end the process, and
+# that goes on after the failure. It ignores the signal again before it ends: its exit is not what it is about
+_HEAVY_ITEMS_FAIL_WITH_SIGPIPE_AT_ITS_DEFAULT = """
+import gc
+import signal
+import time
+
+import numpy
+from spintropy import parfor, poolsize
+
+
+def body(item):
+    number, block = item
+    if number == 0:
+        time.sleep(0.2)
+        raise ValueError('body failure')
+    time.sleep(5)
+    return float(block[0])
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    width = poolsize()
+    blocks = [numpy.full(8, float(number)) for number in range(width)]
+    blocks += [numpy.full(2**22, float(width + extra)) for extra in range(2)]
+    try:
+        parfor(body, list(zip(range(len(blocks)), blocks, strict=True)))
+    except ValueError:
+        print('the body failed', flush=True)
+    gc.collect()
+    time.sleep(0.5)
+    print('the script went on', flush=True)
+    signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+"""
+
+# A platform without SIGPIPE has no such signal to leave unraised
+needs_sigpipe = pytest.mark.skipif(not hasattr(signal, 'SIGPIPE'), reason='this platform has no SIGPIPE')
+
+
+class TestAnAbandonedPoolLetsGoOfTheCall:
+    """An item too large for a pipe's buffer leaves the pool's task-handler thread blocked writing it until a
+    worker asks for it, and that thread holds every item of the call. When a call fails its workers are killed, so
+    nothing would ever read the pipe: the thread would stay blocked for the life of the process, and every item
+    with it. An abandoned pool therefore drops its record of the call and then closes this process's read end of
+    the task pipe, which fails the write, and the thread lets go of the items. A write to a pipe with no reader
+    also raises SIGPIPE, so the pool does neither in a process that is not recorded as ignoring that signal:
+    there the call stays held, and the process is sent nothing."""
+
+    @pytest.fixture
+    def no_session_pool(self):
+        """No session pool before the test or after it."""
+        parallel._shutdown_pool()
+        yield
+        parallel._shutdown_pool()
+
+    def _abandoned_over_heavy_items(self):
+        """The pool that served a healthy call and then a call that failed while a heavy item was being written."""
+        assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
+        pool = parallel._POOL
+        blocks = _light_blocks_then_two_heavy(poolsize())
+        with pytest.raises(ValueError, match='body failure'):
+            parfor(
+                _fail_first_while_the_others_hold_a_block_algorithm,
+                list(zip(range(len(blocks)), blocks, strict=True)),
+                serial=False,
+            )
+        assert parallel._POOL is None
+        return pool
+
+    def _let_go_by_hand(self, pool):
+        """What the abandon left undone for a pool it found in a process not ignoring SIGPIPE, done once this
+        process ignores the signal again, so that the test leaves no thread blocked behind it."""
+        if pool is not None and signal.getsignal(signal.SIGPIPE) == signal.SIG_IGN:
+            pool._cache.clear()
+            pool._inqueue._reader.close()
+
+            # A thread whose write has failed ends at once, and one waiting on a lock a killed worker held never does
+            pool._task_handler.join(timeout=1.0)
+
+    @needs_a_pool
+    def test_the_items_of_a_failed_call_are_released_and_the_next_call_answers(self, no_session_pool):
+        assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
+        pool = parallel._POOL
+
+        # A light item for each worker, then two of 32 MiB: no worker has asked for the first of those when the
+        # first item fails, so the task-handler thread is in the middle of writing it
+        blocks = _light_blocks_then_two_heavy(poolsize())
+        count = len(blocks)
+        held = [weakref.ref(block) for block in blocks]
+        with pytest.raises(ValueError, match='body failure'):
+            parfor(
+                _fail_first_while_the_others_hold_a_block_algorithm,
+                list(zip(range(count), blocks, strict=True)),
+                serial=False,
+            )
+        assert parallel._POOL is None
+        del blocks
+
+        # The frames of the failed call are freed by a collection, and the thread lets go once its write has failed
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            gc.collect()
+            if not any(reference() is not None for reference in held):
+                break
+            time.sleep(0.05)
+        assert sum(reference() is not None for reference in held) == 0
+        assert len(pool._cache) == 0
+        assert pool._inqueue._reader.closed
+        assert _live_workers(pool) == []
+
+        # The next call builds a pool of its own and answers
+        assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
+        assert parallel._POOL is not None and parallel._POOL is not pool
+
+    @needs_a_pool
+    def test_a_healthy_call_leaves_the_task_pipe_open_and_keeps_its_pool(self, no_session_pool):
+        blocks = [np.full(2**17, float(number)) for number in range(8)]
+        assert parfor(_first_element_of_the_item_algorithm, blocks, serial=False) == [float(n) for n in range(8)]
+        pool = parallel._POOL
+        assert not pool._inqueue._reader.closed
+        assert parfor(_first_element_of_the_item_algorithm, blocks, serial=False) == [float(n) for n in range(8)]
+        assert parallel._POOL is pool
+
+    @needs_a_pool
+    def test_a_script_that_failed_over_heavy_items_releases_them_and_ends_with_nothing_on_stderr(self, tmp_path):
+        script = tmp_path / 'case.py'
+        script.write_text(_HEAVY_ITEMS_FAIL_THEN_EXIT)
+        environment = dict(os.environ)
+        for name in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+            environment[name] = '1'
+        finished = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+            cwd=_REPO_ROOT,
+            start_new_session=True,
+        )
+        assert finished.returncode == 0, (finished.stdout, finished.stderr)
+        assert finished.stdout.splitlines() == ['the body failed', 'still held 0', 'next loop [0, 2, 4, 6]']
+        assert finished.stderr == ''
+
+    @needs_a_pool
+    def test_the_record_of_the_call_is_dropped_before_the_task_pipe_is_closed(self, no_session_pool, monkeypatch):
+        assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
+        pool = parallel._POOL
+
+        # The close of the read end reports how many calls the pool still had on record as it ran
+        reader = pool._inqueue._reader
+        close_the_reader = reader.close
+        on_record_at_the_close = []
+
+        def close_and_report():
+            on_record_at_the_close.append(len(pool._cache))
+            close_the_reader()
+
+        monkeypatch.setattr(reader, 'close', close_and_report)
+        blocks = _light_blocks_then_two_heavy(poolsize())
+        with pytest.raises(ValueError, match='body failure'):
+            parfor(
+                _fail_first_while_the_others_hold_a_block_algorithm,
+                list(zip(range(len(blocks)), blocks, strict=True)),
+                serial=False,
+            )
+        assert on_record_at_the_close == [0]
+        assert reader.closed
+
+    @needs_a_pool
+    @needs_sigpipe
+    def test_a_process_that_handles_sigpipe_is_sent_none_and_its_pool_is_left_as_it_was(self, no_session_pool):
+        received = []
+        ignored = signal.signal(signal.SIGPIPE, lambda number, frame: received.append(number))
+        pool = None
+        try:
+            pool = self._abandoned_over_heavy_items()
+
+            # A signal that a write in another thread raised would be handled in this one within the wait
+            time.sleep(0.5)
+            assert received == []
+            assert not pool._inqueue._reader.closed
+            assert len(pool._cache) == 1
+        finally:
+            signal.signal(signal.SIGPIPE, ignored)
+            self._let_go_by_hand(pool)
+
+        # The next call builds a pool of its own and answers
+        assert parfor(_double_algorithm, range(4), serial=False) == [0, 2, 4, 6]
+        assert parallel._POOL is not None and parallel._POOL is not pool
+
+    @needs_a_pool
+    @needs_sigpipe
+    @pytest.mark.parametrize(
+        'recorded', [signal.SIG_DFL, None], ids=['the default action', 'a handler not set from Python']
+    )
+    def test_a_process_not_recorded_as_ignoring_sigpipe_keeps_the_task_pipe_open(
+        self, no_session_pool, monkeypatch, recorded
+    ):
+        # Only the record is changed: this process goes on ignoring the signal, so a close would end nothing here
+        handler_on_record = signal.getsignal
+        monkeypatch.setattr(
+            signal,
+            'getsignal',
+            lambda number: recorded if number == signal.SIGPIPE else handler_on_record(number),
+        )
+        pool = None
+        try:
+            pool = self._abandoned_over_heavy_items()
+            assert not pool._inqueue._reader.closed
+            assert len(pool._cache) == 1
+        finally:
+            monkeypatch.undo()
+            self._let_go_by_hand(pool)
+
+    @needs_a_pool
+    @needs_sigpipe
+    def test_a_script_with_sigpipe_at_its_default_action_goes_on_after_a_failed_call(self, tmp_path):
+        script = tmp_path / 'case.py'
+        script.write_text(_HEAVY_ITEMS_FAIL_WITH_SIGPIPE_AT_ITS_DEFAULT)
+        environment = dict(os.environ)
+        for name in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+            environment[name] = '1'
+        finished = subprocess.run(
+            [sys.executable, str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=environment,
+            cwd=_REPO_ROOT,
+            start_new_session=True,
+        )
+        assert finished.returncode == 0, (finished.stdout, finished.stderr)
+        assert finished.stdout.splitlines() == ['the body failed', 'the script went on']
+        assert finished.stderr == ''
+
+
+def _first_element_of_the_item_algorithm(block):
+    """Read one element of an array that travelled as the item."""
+    return float(block[0])
+
+
+# The first broadcast element a stand-in worker held, by weak reference, for the witness below to look for
+_HAND_OVER: dict = {}
+
+
+class _HandOverWitness:
+    """Unpickles to what the process unpickling it still held of the payload before: the halves of it by name, and
+    whether the element _HAND_OVER refers to was still alive."""
+
+    def __reduce__(self):
+        return (_payload_held_at_unpickling, ())
+
+
+def _payload_held_at_unpickling():
+    previous = _HAND_OVER.get('previous')
+    halves = sorted(half for half in ('body', 'broadcast') if half in parallel._parfor_state)
+    return (halves, previous is not None and previous() is not None)
+
+
+class _RefusesToUnpickle:
+    """Pickles, and raises as it is unpickled."""
+
+    def __reduce__(self):
+        return (_raise_at_unpickling, ())
+
+
+def _raise_at_unpickling():
+    raise ImportError('this payload cannot be unpickled here')
+
+
+def _report_the_witness_algorithm(n, seen):
+    """Report which process ran this item and what the witness in its broadcast saw there."""
+    time.sleep(0.02)
+    return os.getpid(), seen
+
+
+class TestAWorkerDropsThePayloadBeforeItUnpicklesTheNext:
+    """A worker that unpickled a call's payload while it still held the payload of the call before held two at
+    once, and freed the old one from under the new, which leaves a heap of twice the size. So an install drops the
+    payload it finds before it unpickles the one it was sent, the body first, so that holding a body still means
+    having finished an install."""
+
+    @pytest.fixture
+    def install_in_process(self, monkeypatch):
+        """`_parfor_install` run in this process as a worker would run it, with the barrier and the BLAS pin stood
+        in for, and this process's worker state restored afterwards."""
+        monkeypatch.setattr(
+            parallel.threadpoolctl, 'ThreadpoolController', lambda: types.SimpleNamespace(lib_controllers=[])
+        )
+        monkeypatch.setattr(
+            parallel,
+            '_parfor_state',
+            {'warn_state': warnings.filters[:], 'barrier': types.SimpleNamespace(wait=lambda timeout=None: None)},
+        )
+        _HAND_OVER.clear()
+        yield
+        _HAND_OVER.clear()
+
+    def _install(self, body, broadcast):
+        """Install one payload in this process, as a CPU call's install task would."""
+        return parallel._parfor_install((pickle.dumps((body, broadcast)), warnings.filters[:], 'cpu', 0, False))
+
+    def test_the_payload_before_is_gone_when_the_next_is_unpickled(self, install_in_process):
+        self._install(_first_element_algorithm, (np.arange(4.0),))
+        assert parallel._parfor_state['body'] is _first_element_algorithm
+        _HAND_OVER['previous'] = weakref.ref(parallel._parfor_state['broadcast'][0])
+
+        self._install(_report_the_witness_algorithm, (_HandOverWitness(),))
+        assert parallel._parfor_state['broadcast'] == (([], False),)
+        assert parallel._parfor_state['body'] is _report_the_witness_algorithm
+        assert _HAND_OVER['previous']() is None
+
+    def test_a_first_install_finds_nothing_to_drop(self, install_in_process):
+        assert self._install(_report_the_witness_algorithm, (_HandOverWitness(),)) == os.getpid()
+        assert parallel._parfor_state['broadcast'] == (([], False),)
+        assert parallel._parfor_call(3) == (os.getpid(), ([], False))
+
+    def test_an_install_that_fails_leaves_a_worker_that_says_it_holds_no_body(self, install_in_process):
+        self._install(_double_algorithm, ())
+        assert parallel._parfor_call(3) == 6
+        with pytest.raises(ImportError, match='cannot be unpickled here'):
+            self._install(_double_algorithm, (_RefusesToUnpickle(),))
+        assert 'body' not in parallel._parfor_state and 'broadcast' not in parallel._parfor_state
+        with pytest.raises(RuntimeError, match='this worker holds no loop body'):
+            parallel._parfor_call(3)
+
+    @needs_a_pool
+    def test_no_worker_of_a_pool_holds_the_payload_before_as_it_unpickles_the_next(self):
+        parallel._shutdown_pool()
+        try:
+            assert parfor(_first_element_algorithm, range(16), (np.arange(4.0),), serial=False) == [0.0] * 16
+            rows = parfor(_report_the_witness_algorithm, range(16), (_HandOverWitness(),), serial=False)
+            assert os.getpid() not in {pid for pid, _ in rows}
+            assert [seen for _, seen in rows] == [([], False)] * 16
+
+            # The call after runs on the same pool, with the payload this one installed
+            pool = parallel._POOL
+            again = parfor(_report_the_witness_algorithm, range(16), (_HandOverWitness(),), serial=False)
+            assert [seen for _, seen in again] == [([], False)] * 16
+            assert parallel._POOL is pool
+        finally:
+            parallel._shutdown_pool()

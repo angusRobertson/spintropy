@@ -35,6 +35,8 @@ def methyl_noesy_gb1():
 
     # Protein data import
     options = {'pdb_mol': 1, 'select': 'all', 'noshift': 'delete', 'deuterate': 'non-Me'}
+    # DIV: 0dce2b6ff29011b3aae3df
+    options['csa_file'] = demodata_path('csa', '2N9K.csa')
     sys, inter, _ = protein(demodata_path('pdb', '2N9K.pdb'), demodata_path('bmrb', '2N9K.bmrb'), options)
 
     # Magnet field
@@ -64,7 +66,7 @@ def methyl_noesy_gb1():
     bas['prox_level'] = 2
 
     # Algorithmic options
-    sys['enable'] = ['prop_cache', 'op_cache', 'greedy']
+    sys['enable'] = ['zte', 'prop_cache', 'op_cache', 'greedy']
 
     # Create the spin system structure
     spin_system = create(sys, inter)

@@ -50,8 +50,12 @@ from spintropy import fourdif
 def fourlap(
     npoints: np.ndarray,
     extents: np.ndarray,
-) -> sps.spmatrix:
-    """Returns a Fourier spectral Laplacian operator."""
+) -> sps.spmatrix | np.ndarray:
+    """Returns a Fourier spectral Laplacian operator.
+
+    The Laplacian of a one-dimensional grid is the full second
+    derivative matrix; two- and three-dimensional ones are sparse.
+    """
 
     # Check consistency
     _grumble(npoints, extents)
@@ -62,20 +66,23 @@ def fourlap(
 
     ndims = len(npoints)
 
+    # Request explicit Fourier differentiation
+    spin_system: dict = {'sys': {'enable': []}}
+
     if ndims == 1:
         # Get differentiation matrices
-        _, Dxx = fourdif(int(npoints[0]), 2)
+        _, Dxx = fourdif(spin_system, int(npoints[0]), 2)
 
         # Normalize differentiation matrices
         Dxx = (2 * np.pi / extents[0]) ** 2 * Dxx
 
         # Compute the Laplacian
-        L = sps.csc_matrix(Dxx)
+        L = Dxx
 
     elif ndims == 2:
         # Get differentiation matrices
-        _, Dxx = fourdif(int(npoints[0]), 2)
-        _, Dyy = fourdif(int(npoints[1]), 2)
+        _, Dxx = fourdif(spin_system, int(npoints[0]), 2)
+        _, Dyy = fourdif(spin_system, int(npoints[1]), 2)
 
         # Normalize differentiation matrices
         Dxx = (2 * np.pi / extents[0]) ** 2 * Dxx
@@ -88,9 +95,9 @@ def fourlap(
 
     elif ndims == 3:
         # Get differentiation matrices
-        _, Dxx = fourdif(int(npoints[0]), 2)
-        _, Dyy = fourdif(int(npoints[1]), 2)
-        _, Dzz = fourdif(int(npoints[2]), 2)
+        _, Dxx = fourdif(spin_system, int(npoints[0]), 2)
+        _, Dyy = fourdif(spin_system, int(npoints[1]), 2)
+        _, Dzz = fourdif(spin_system, int(npoints[2]), 2)
 
         # Normalize differentiation matrices
         Dxx = (2 * np.pi / extents[0]) ** 2 * Dxx

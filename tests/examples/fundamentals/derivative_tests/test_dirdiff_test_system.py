@@ -59,7 +59,9 @@ Differential check: all six outputs of all three formalisms were compared
 element-for-element against MATLAB R2025b running the same `.m`. Worst
 relative difference 2.2e-16 (`Lx`/`Ly`, `zeeman-liouv` and `zeeman-hilb`);
 `H`, `Sz`, `Lx`, `Ly` in `sphten-liouv` agreed to `absdiff 0.000e+00`. The
-numeric literals below come from that run.
+numeric literals below come from that run, except the half offset gap, which
+was read out of MATLAB R2025b again after the isotope table moved the 13C
+magnetogyric ratio by -6.0e-5; the port's drift matched it to absdiff 0.
 
 Coverage: the branch selection, the shift ordering, the basis positions, the
 normalisation and the argument validation. No GRAPE gradient is computed
@@ -75,7 +77,7 @@ from spintropy.examples.fundamentals.derivative_tests.dirdiff_test_system import
 
 # Read out of MATLAB R2025b for the two-spin Zeeman systems: half the gap
 # between the -100 ppm and +100 ppm 13C offsets at 28.18 T, in rad/s.
-HALF_OFFSET_GAP = 189603.04311991
+HALF_OFFSET_GAP = 189591.6491158008
 
 
 def densify(matrix):
@@ -263,7 +265,7 @@ class TestTheZeemanHilbertDrift:
         """`|+->` sits at index 1 and carries `(offset_0 - offset_1)/2`. Give
         spin 0 the +100 ppm shift instead of the -100 ppm one and this entry
         changes sign while its magnitude, the trace and every norm stay put.
-        MATLAB R2025b: +189603.04311991, matched here to absdiff 0."""
+        MATLAB R2025b: +189591.6491158008, matched here to absdiff 0."""
         diagonal = np.diag(densify(zeeman_hilb[6]))
         assert diagonal[1].real == pytest.approx(+HALF_OFFSET_GAP, rel=1e-12)
         assert diagonal[2].real == pytest.approx(-HALF_OFFSET_GAP, rel=1e-12)

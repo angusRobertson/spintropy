@@ -56,7 +56,10 @@ def nnz(p: Polyadic) -> int:
     # Loop over cores
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
-            answer += _nnz_element(p.cores[n][k])
+            if callable(p.cores[n][k]):
+                answer += 1
+            else:
+                answer += _nnz_element(p.cores[n][k])
 
     # Loop over prefix
     for n in range(len(p.prefix)):
@@ -78,8 +81,21 @@ def _nnz_element(obj: np.ndarray | sps.spmatrix | Polyadic | Opium | complex) ->
     if isinstance(obj, Opium):
         return obj.nnz()
     if sps.issparse(obj):
-        return obj.nnz
+        return _sparse_nonzeros(obj)
     if isinstance(obj, np.ndarray):
         return int(np.count_nonzero(obj))
     # Scalar
     return 0 if obj == 0 else 1
+
+
+def _sparse_nonzeros(matrix: sps.spmatrix | sps.sparray) -> int:
+    """The non-zero elements of a SciPy sparse matrix, as MATLAB's nnz counts them: a stored zero is not counted,
+    duplicate entries count once as their sum, and the caller's matrix is left as it was stored."""
+
+    # A matrix in canonical form stores each element at most once, so its stored values are its elements
+    # KEEP: d95e23d17f3da9751603f5
+    if getattr(matrix, 'has_canonical_format', False):
+        return int(np.count_nonzero(matrix.data))
+
+    # SciPy sorts and sums a matrix in place before it counts, so any other matrix is counted on a copy
+    return int(matrix.copy().count_nonzero())

@@ -55,18 +55,29 @@ def isreal(p: Polyadic) -> bool:
         True if every core, prefix and suffix is real-typed, False
         as soon as one of them is not.
     """
+    from spintropy import Opium
+
     # Check the core array
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
-            if not _is_real_element(p.cores[n][k]):
+            factor = p.cores[n][k]
+            if isinstance(factor, Opium):
+                factor = factor.coeff
+            if callable(factor) or not _is_real_element(factor):
                 return False
 
     # Check prefix and suffix arrays
     for n in range(len(p.prefix)):
-        if not _is_real_element(p.prefix[n]):
+        factor = p.prefix[n]
+        if isinstance(factor, Opium):
+            factor = factor.coeff
+        if not _is_real_element(factor):
             return False
     for n in range(len(p.suffix)):
-        if not _is_real_element(p.suffix[n]):
+        factor = p.suffix[n]
+        if isinstance(factor, Opium):
+            factor = factor.coeff
+        if not _is_real_element(factor):
             return False
 
     # All data is real
@@ -75,7 +86,7 @@ def isreal(p: Polyadic) -> bool:
 
 def _is_real_element(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> bool:
     """Check whether a single core, prefix or suffix element is real-typed."""
-    from spintropy import Opium, Polyadic, TtClass
+    from spintropy import Polyadic, TtClass
 
     # Nested polyadics recurse
     if isinstance(obj, Polyadic):
@@ -86,10 +97,6 @@ def _is_real_element(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> boo
         from spintropy.kernel.overloads.ttclass.isreal import isreal as tt_isreal
 
         return tt_isreal(obj)
-
-    # DIV: 6c9d4a2f8b1e07a35c4d19
-    if isinstance(obj, Opium):
-        return False
 
     # Everything else is settled by the declared dtype, dense or sparse
     return bool(np.isrealobj(obj))

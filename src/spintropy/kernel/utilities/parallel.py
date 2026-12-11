@@ -824,7 +824,12 @@ def _shutdown_pool(orderly: bool = True) -> None:
     Unconditional: the session state is cleared first, before anything is
     read or called, so a pool too sick to terminate cleanly can never be
     handed out again. Its workers are then killed directly, because a pool
-    whose result-handler thread has died refuses to terminate at all.
+    whose result-handler thread has died refuses to terminate at all. In
+    a process that ignores SIGPIPE, an abandoned pool then drops its record
+    of the call it was serving and fails the write its task-handler thread
+    may be blocked in, so that the thread lets go of that call's items. The
+    results that had arrived can stay held, where a killed worker left that
+    thread waiting on the result queue's lock.
 
     Parameters
     ----------
@@ -878,6 +883,19 @@ def _shutdown_pool(orderly: bool = True) -> None:
         worker.kill()
     for worker in late:
         worker.join(timeout=1.0)
+
+    # A write to a pipe that nobody reads raises SIGPIPE, which is harmless only where this
+    # process is recorded as ignoring it, or where the platform has no such signal
+    sigpipe_is_ignored = not hasattr(signal, 'SIGPIPE') or signal.getsignal(signal.SIGPIPE) == signal.SIG_IGN
+
+    # The pool lets go of the call it was serving. Its task-handler thread can be blocked writing
+    # an item to workers that are gone, holding every item of the call, so this process's read
+    # end of that pipe is closed and the write fails: after the pool's record of the call is
+    # dropped, so that the thread finds no call to record the failure against, and only once the
+    # maintenance thread, the last user of that end here, has ended. KEEP: 25e0c0c29d0bf93f88bbe7
+    if sigpipe_is_ignored and not pool._worker_handler.is_alive():
+        pool._cache.clear()
+        pool._inqueue._reader.close()
 
 
 if hasattr(os, 'register_at_fork'):
@@ -1030,7 +1048,8 @@ def _parfor_install(payload: tuple[bytes, list, str, int, bool]) -> int:
     and installing in another lets a fast worker take two staging tasks
     and gives a peer none. The same barrier gives each worker a slot of
     its own, which is how a worker chooses its device in a call that uses
-    the GPU.
+    the GPU. The payload of the call before is dropped before this one is
+    unpickled.
     """
     blob, warn_state, backend_name, slot, uses_gpu = payload
 
@@ -1049,6 +1068,11 @@ def _parfor_install(payload: tuple[bytes, list, str, int, bool]) -> int:
     # DIV: 2144f6130ca5b05a9f3c27
     if uses_gpu:
         _take_device(slot)
+
+    # The payload of the call before is dropped, the body first, before this one is unpickled,
+    # which would otherwise be built beside it. KEEP: d26d49eadb811049489387
+    _parfor_state.pop('body', None)
+    _parfor_state.pop('broadcast', None)
 
     # Unpickling the payload imports the module the body lives in, so every
     # numerical library this call can reach is loaded by the line below

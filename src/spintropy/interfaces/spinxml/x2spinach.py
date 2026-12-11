@@ -621,7 +621,7 @@ def x2spinach(filename: str, shielding_refs: list) -> tuple[dict, dict]:
                     raise ValueError('quadrupolar interaction specified for something that is not a nucleus.')
 
                 # Make sure the spin is big enough
-                mult, _ = spin(sys['isotopes'][spin_a_idx])
+                mult, _, _ = spin(sys['isotopes'][spin_a_idx])
                 if mult < 3:
                     raise ValueError('quadratic coupling specified for a spin-1/2 particle.')
 
@@ -702,7 +702,7 @@ def x2spinach(filename: str, shielding_refs: list) -> tuple[dict, dict]:
                     raise ValueError('ZFS specified for something that is not an electron.')
 
                 # Make sure the spin is big enough
-                mult, _ = spin(sys['isotopes'][spin_a_idx])
+                mult, _, _ = spin(sys['isotopes'][spin_a_idx])
                 if mult < 3:
                     raise ValueError('quadratic coupling specified for a spin-1/2 particle.')
 

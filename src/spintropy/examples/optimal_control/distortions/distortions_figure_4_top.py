@@ -120,7 +120,7 @@ def distortions_figure_4_top():
     guess[:, 120:125] = 0
 
     # RLC distortion ensemble
-    _, gamma_C = spin('13C')
+    _, gamma_C, _ = spin('13C')
     omega = -sys['magnet'] * gamma_C
     Q_values = np.linspace(560, 640, 5)
     p1 = np.exp(-abs(omega) * control['pulse_dt'][0] / (2 * Q_values))

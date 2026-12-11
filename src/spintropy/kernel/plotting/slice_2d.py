@@ -15,6 +15,8 @@ Parameters:
 
     parameters['offset']      -  one or two transmitter offsets, Hz
 
+    parameters['zerofill']    -  one or two point counts in F1 and F2
+
     parameters['axis_units']  -  axis units ('ppm', 'Hz', 'Gauss')
 
     ncont     - the number of contours, a reasonable value is 20
@@ -99,7 +101,7 @@ def slice_2d(
     spectrum : ndarray
         2D real spectrum matrix.
     parameters : dict
-        Dictionary with 'sweep', 'spins', 'offset', 'axis_units' keys.
+        Dictionary with 'sweep', 'spins', 'offset', 'zerofill', 'axis_units' keys.
     ncont : int
         Number of contour levels.
     delta : array_like
@@ -128,6 +130,8 @@ def slice_2d(
         parameters['offset'] = [np.ravel(parameters['offset'])[0]] * 2
     if np.size(parameters['sweep']) == 1:
         parameters['sweep'] = [np.ravel(parameters['sweep'])[0]] * 2
+    if np.size(parameters['zerofill']) == 1:
+        parameters['zerofill'] = [np.ravel(parameters['zerofill'])[0]] * 2
 
     # Import plot_2d for contour plotting
     from spintropy import plot_2d, plot_1d

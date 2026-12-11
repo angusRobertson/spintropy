@@ -18,7 +18,7 @@ from spintropy.kernel.backend import to_cpu as backend_to_cpu
 from spintropy.experiments.cp_contact_hard import cp_contact_hard
 
 # What the .m returns for time_steps=1e-5 on the system below
-MATLAB_CURVE = np.array([0.0, 1.1549982873254607e-06 + 9.6611464588822183e-09j])
+MATLAB_CURVE = np.array([0.0, 1.154998294858061e-06 + 9.66056591233346e-09j])
 
 
 @pytest.fixture(scope='module')

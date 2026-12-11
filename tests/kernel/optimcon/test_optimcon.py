@@ -1142,17 +1142,17 @@ class TestTheDriftSlices:
 # ---------------------------------------------------------------------------
 
 # The oracle's carrier_frq_1 and carrier_frq_2
-ORACLE_CARRIER_FRQ = -3772062842.9039998
+ORACLE_CARRIER_FRQ = -3772062837.8280001
 
 # The oracle's twelve nonzeros of resp_ops{1}, 1-BASED (row, col, value)
 # fmt: off
 ORACLE_RESP_OPS_1 = [
-    ( 2,  2,  4.5022833702034539e-12), ( 4,  4, -4.5022833702034539e-12),
-    ( 5,  5, -6.6276732496729134e-11), ( 6,  6, -6.1774449126525676e-11),
-    ( 7,  7, -6.6276732496729134e-11), ( 8,  8, -7.0779015866932593e-11),
-    (10, 10,  4.5022833702034539e-12), (12, 12, -4.5022833702034539e-12),
-    (13, 13,  6.6276732496729134e-11), (14, 14,  7.0779015866932593e-11),
-    (15, 15,  6.6276732496729134e-11), (16, 16,  6.1774449126525676e-11),
+    ( 2,  2,  4.5014352320606024e-12), ( 4,  4, -4.5014352320606024e-12),
+    ( 5,  5, -6.6276732585916588e-11), ( 6,  6, -6.1775297353855986e-11),
+    ( 7,  7, -6.6276732585916588e-11), ( 8,  8, -7.0778167817977190e-11),
+    (10, 10,  4.5014352320606024e-12), (12, 12, -4.5014352320606024e-12),
+    (13, 13,  6.6276732585916588e-11), (14, 14,  7.0778167817977190e-11),
+    (15, 15,  6.6276732585916588e-11), (16, 16,  6.1775297353855986e-11),
 ]
 # fmt: on
 
@@ -1201,8 +1201,8 @@ class TestTheBlochSiegertBranchIsReachable:
 
     def test_the_carrier_frequency_is_minus_gamma_times_the_field(self, bsiegert_system):
         """The carrier frequency in the Bloch-Siegert block of optimcon.m is
-        -spin(iso)*magnet, and spin() returns
-        (multiplicity, gamma) where MATLAB's returns [gamma, multiplicity].
+        -spin(iso)*magnet, and spin() returns (multiplicity, gamma, data)
+        where MATLAB's returns [gamma, multiplicity, data].
 
         Taking element 0 would give -28.2 instead of -3.77e9: eight orders out,
         finite, and refused by nothing downstream. Two independent references

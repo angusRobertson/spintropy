@@ -34,8 +34,8 @@ Note: further information on how this function works is available
               http://dx.doi.org/10.1016/j.jmr.2008.08.008
 
 Note: if tiny interactions or nearly equivalent spins are present,
-      it is best to disable zero track elimination by adding 'zte'
-      to the sys['disable'] list.
+      it is best to leave zero track elimination disabled. Enable it
+      explicitly by adding 'zte' to the sys['enable'] list.
 
 Translated from zte.m
 
@@ -89,9 +89,9 @@ def zte(
         nstates = int(nstates)
 
     # Run Zero Track Elimination
-    if 'zte' in spin_system['sys'].get('disable', []):
+    if 'zte' not in spin_system['sys']['enable']:
         # Skip if instructed to do so by the user
-        report(spin_system, 'WARNING - zero track elimination disabled, basis left unchanged.')
+        report(spin_system, 'zero track elimination not enabled, basis left unchanged.')
 
         # Return a unit matrix
         return 1

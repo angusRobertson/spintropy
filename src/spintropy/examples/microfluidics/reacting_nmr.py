@@ -203,11 +203,16 @@ def reacting_nmr():
     # Preallocate FID array
     fids_list = []
 
-    # Acquisitions every second (n = 0 to 18)
+    # Pair each acquisition time (n = 0 to 18) with its initial condition
+    # DIV: 38dc2eb5a9a2ef52f8d428
+    acquisitions = [(n, spin_traj[:, [np.argmin(np.abs(chem_time_grid - n))]]) for n in range(19)]
+
+    # Acquisitions every second
+    # DIV: 62a524958b10eb82dd7436
     fids_list[:] = parfor(
         reacting_fid,
-        range(19),
-        (spin_traj, chem_time_grid, spin_system, Hy, parameters, nmr_dt, H, R, G1, G2, Hp, k1, k2, A, B),
+        acquisitions,
+        (spin_system, Hy, parameters, nmr_dt, H, R, G1, G2, Hp, k1, k2, A, B),
     )
 
     # Merge into array and apply apodisation

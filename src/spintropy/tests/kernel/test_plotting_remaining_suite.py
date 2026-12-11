@@ -34,7 +34,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from matplotlib.backend_bases import MouseEvent
 from matplotlib.contour import ContourSet
+from matplotlib.figure import Figure
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 from spintropy import (
@@ -334,8 +336,8 @@ def local_test_arrays(spin_system: dict) -> None:
     # Compute the expected crop indices independently from the same public inputs
     axis_f1_hz = ft_axis(parameters['offset'][0], parameters['sweep'][0], spec.shape[0])
     axis_f2_hz = ft_axis(parameters['offset'][1], parameters['sweep'][1], spec.shape[1])
-    _, gamma_f1 = spin(parameters['spins'][0])
-    _, gamma_f2 = spin(parameters['spins'][1])
+    _, gamma_f1, _ = spin(parameters['spins'][0])
+    _, gamma_f2, _ = spin(parameters['spins'][1])
     axis_f1_ppm = 1e6 * (2 * np.pi) * axis_f1_hz / (gamma_f1 * spin_system['inter']['magnet'])
     axis_f2_ppm = 1e6 * (2 * np.pi) * axis_f2_hz / (gamma_f2 * spin_system['inter']['magnet'])
     left_f1 = int(np.flatnonzero(axis_f1_ppm > crop_ranges[0][0])[0])
@@ -582,10 +584,45 @@ def local_test_interactive_guards(spin_system: dict, scratch_root: Path) -> None
             'ncont parameter must be a positive integer',
             'slice_2d rejects invalid contour counts before entering its mouse-driven loop',
         )
-        print(
-            'SKIP: slice_2d full extraction loop requires live ginput interaction '
-            'and is intentionally not driven in offscreen automation.'
-        )
+
+        # Supply one click at (3,2) without putting the fixture on the usual test path
+        # DIV: 8878e99e2872771b7ff4aa
+        parameters['axis_units'] = 'points'
+        for n in (10, 8):
+            # Use two distinct axes on the rectangle and shared parameters on the square
+            parameters['zerofill'] = [n, 8]
+            if n == 8:
+                parameters['spins'] = ['1H']
+                parameters['offset'] = 0
+                parameters['sweep'] = 1000
+                parameters['zerofill'] = 8
+
+            # Plot the spectrum and supply the one click
+            spectrum = np.arange(1, 8 * n + 1, dtype=float).reshape((8, n), order='F')
+            slice_2d(spin_system, spectrum, parameters, 4, [0.1, 0.8, 0.1, 0.8], 1, 32, 2, 'positive')
+            fig = plt.gcf()
+            _supply_click(fig, 3, 2)
+
+            # The F1 slice follows row three and the F2 slice follows column two
+            (f1,) = fig.axes[1].get_lines()
+            (f2,) = fig.axes[2].get_lines()
+            test_close(
+                'slice_2d F1',
+                np.asarray(f1.get_ydata()),
+                spectrum[2, :],
+                1e-12,
+                0,
+                'the horizontal click position selects the row',
+            )
+            test_close(
+                'slice_2d F2',
+                np.asarray(f2.get_ydata()),
+                spectrum[:, 1],
+                1e-12,
+                0,
+                'the vertical click position selects the column',
+            )
+            plt.close(fig)
 
         # Guard write_movie cheaply through input validation
         movie_bad_call = lambda: write_movie(17)
@@ -632,6 +669,21 @@ def local_test_write_movie(scratch_root: Path) -> None:
     finally:
         # Delete the movie file if it survived the test body
         local_delete_file(movie_file)
+
+
+def _supply_click(fig: Figure, x: float, y: float) -> None:
+    """Supply one click in digitisation points to the click handlers of the figure."""
+
+    # Press the left button where the contour panel draws the requested point
+    contour_axes = fig.axes[0]
+    fig.canvas.draw()
+    pixel_x, pixel_y = contour_axes.transData.transform((x, y))
+    click = MouseEvent('button_press_event', fig.canvas, pixel_x, pixel_y, 1)
+
+    # Select different row and column indices to distinguish the traces
+    click.xdata = x
+    click.ydata = y
+    fig.canvas.callbacks.process('button_press_event', click)
 
 
 def local_expect_error(label: str, call_handle: Callable[[], object], message_part: str, why: str) -> None:
@@ -703,7 +755,7 @@ def local_uf_rows(parameters: dict) -> int:
 
     # Compute the required ultrafast dimension size from plot_uf's public formula
     Ta = parameters['deltat'] * parameters['npoints']
-    _, gamma = spin(parameters['spins'][0])
+    _, gamma, _ = spin(parameters['spins'][0])
     k_max = gamma * parameters['Ga'] * Ta / (2 * np.pi)
     rows = round(parameters['dims'] * k_max)
 

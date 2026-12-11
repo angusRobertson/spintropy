@@ -19,13 +19,19 @@ What is pinned here:
   `shaped_pulse_af` twice with the amplitude at 1 and then at 0, at
   `parameters.n_frq(n)`, for `parameters.n_dur`, at phase 0, at rank
   `parameters.n_rnk`, by `'expm'`. The stand-in records what it was handed.
-- **Nothing writes through a broadcast operand.** `rho`, `spin_system`,
-  `parameters`, `L`, `Nx`, `Ny` and `n_frq` ride the broadcast tuple. The
-  parallel path hands the body a fork-time copy and the serial path hands it
-  the live object, so a write through either would make `endor_mims_ideal()`
+- **Nothing writes through an operand.** `spin_system`, `parameters`, `L`,
+  `Nx` and `Ny` ride the broadcast tuple, and each radiofrequency's column of
+  `rho` and its frequency travel as its item. The parallel path hands the body
+  a copy and the serial path hands it the live object, the column as a view of
+  the stack, so a write through either would make `endor_mims_ideal()`
   path-dependent. Checked on both paths. It matters most at this site, where
   each answer goes into `rho[:, n]`: a body that wrote it there itself would
-  write through a broadcast operand.
+  write through its item into the caller's stack.
+- **Each radiofrequency's slices are its item.** The `.m` indexes `rho(:,n)` by
+  the loop variable alone, so a worker is sent its own column. The loop of
+  `endor_mims_ideal()` is recorded: an item is one column and one frequency,
+  the broadcast holds no state, and what every worker is sent grows only by the
+  frequency list inside `parameters` when radiofrequencies are added.
 - **The whole sequence, end to end.** One orientation of a two-spin ENDOR
   problem is run through the real `endor_mims_ideal()` twice, once with
   `SPINTROPY_SERIAL=1` and once without, with no monkeypatching at all. The
@@ -51,9 +57,13 @@ the corpus example `esr_sol_pulsed/endor_mims_bdpa.py`.
 from __future__ import annotations
 
 
+import copy
+import pickle
+
 import numpy as np
 import pytest
 from conftest import needs_a_pool as _needs_a_pool, worker_cannot_see_a_patch
+import scipy.linalg as sla
 import scipy.sparse as sps
 
 from _device_standin import DeviceArray, install_cupy_backend, install_device_backend, to_host
@@ -106,13 +116,14 @@ def stand_in_pulse(monkeypatch):
     return _CALLS
 
 
-def _operands(n_freqs: int = 5, dim: int = 6):
-    """Build the seven broadcast operands of the `.m`'s `parfor` loop at toy size.
+def _operands(n_freqs: int = 5, dim: int = 6, distinct: bool = False):
+    """Build the seven operands of the `.m`'s `parfor` loop at toy size.
 
     `rho` is the state stack that the `.m` krons up -- one identical column per
     radiofrequency -- `L` the Liouvillian `H+1i*R+1i*K`, `Nx`/`Ny` the
     gamma-weighted nuclear pulse operators, and `n_frq` the raveled
-    `parameters.n_frq`.
+    `parameters.n_frq`. With `distinct`, column n of the stack is scaled by a
+    factor of its own, so that an answer shows which column it was computed from.
     """
     rng = np.random.default_rng(20260728)
 
@@ -127,12 +138,20 @@ def _operands(n_freqs: int = 5, dim: int = 6):
     # One state column, replicated across radiofrequencies as the .m's kron does
     column = rng.standard_normal((dim, 1)) + 1j * rng.standard_normal((dim, 1))
     rho = np.hstack([column] * n_freqs) if n_freqs > 0 else np.zeros((dim, 0), dtype=complex)
+    if distinct:
+        rho = rho * (np.arange(1, n_freqs + 1) + 0.5j)
 
     # Only n_dur and n_rnk are read inside the loop body
     spin_system = {'bas': {'formalism': 'sphten-liouv'}}
     parameters = {'n_dur': 50e-6, 'n_rnk': 2, 'n_frq': n_frq}
 
     return rho, spin_system, parameters, L, Nx, Ny, n_frq
+
+
+def _loop_arguments(rho, spin_system, parameters, L, Nx, Ny, n_frq):
+    """The items and the broadcast of the loop: one column of the stack and one frequency each, and the rest."""
+    items = list(zip([rho[:, n] for n in range(len(n_frq))], n_frq, strict=True))
+    return items, (spin_system, parameters, L, Nx, Ny)
 
 
 def _reference_columns(rho, spin_system, parameters, L, Nx, Ny, n_frq):
@@ -186,7 +205,8 @@ class TestTheTwoPathsAgree:
 
     def test_serial_path_matches_the_hand_rolled_loop(self, stand_in_pulse):
         operands = _operands()
-        results = parfor(_endor_mims_ideal_algorithm, range(len(operands[6])), operands, serial=True)
+        items, broadcast = _loop_arguments(*operands)
+        results = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=True)
         expected = _reference_columns(*operands)
         assert len(results) == len(expected) == 5
         for n in range(5):
@@ -196,13 +216,13 @@ class TestTheTwoPathsAgree:
     @needs_a_pool
     def test_parallel_path_is_identical_to_the_serial_path(self, stand_in_pulse):
         operands = _operands()
-        items = range(len(operands[6]))
+        items, broadcast = _loop_arguments(*operands)
 
         # Assert the parallel branch is really taken, so this cannot pass serially
         assert min(poolsize(), len(operands[6])) > 1
         assert not parallel.is_serial()
-        serial = parfor(_endor_mims_ideal_algorithm, items, operands, serial=True)
-        concurrent = parfor(_endor_mims_ideal_algorithm, items, operands, serial=False)
+        serial = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=True)
+        concurrent = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=False)
 
         assert len(serial) == len(concurrent) == 5
         for n in range(5):
@@ -214,7 +234,8 @@ class TestTheTwoPathsAgree:
         """endor_mims_ideal.py assembles rho[:, n] = blasted_columns[n]; result n must be column n."""
         operands = _operands()
         rho = operands[0]
-        results = parfor(_endor_mims_ideal_algorithm, range(len(operands[6])), operands, serial=False)
+        items, broadcast = _loop_arguments(*operands)
+        results = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=False)
         expected = _reference_columns(*operands)
 
         # Reproduce the collection step of the call site on a copy of the stack
@@ -227,9 +248,24 @@ class TestTheTwoPathsAgree:
     def test_the_frequency_is_what_separates_the_columns(self, stand_in_pulse):
         """Every column of the kron-up is identical, so only n_frq(n) can distinguish the answers."""
         operands = _operands()
-        results = parfor(_endor_mims_ideal_algorithm, range(len(operands[6])), operands, serial=True)
+        items, broadcast = _loop_arguments(*operands)
+        results = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=True)
         for n in range(1, 5):
             assert not np.array_equal(results[n], results[0])
+
+    def test_each_answer_comes_from_the_column_its_item_carries(self, stand_in_pulse):
+        """With a different column for every radiofrequency, answer n is the blast of column n at frequency n."""
+        operands = _operands(distinct=True)
+        items, broadcast = _loop_arguments(*operands)
+        results = parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=True)
+        expected = _reference_columns(*operands)
+        for n in range(5):
+            assert np.array_equal(results[n], expected[n])
+
+        # One item alone, with no loop around it, and against the column of another radiofrequency
+        alone = _endor_mims_ideal_algorithm((operands[0][:, 3].copy(), operands[6][3]), *broadcast)
+        assert np.array_equal(alone, expected[3])
+        assert not np.array_equal(alone, expected[2])
 
 
 class TestTheBodyLeavesItsOperandsAlone:
@@ -238,7 +274,8 @@ class TestTheBodyLeavesItsOperandsAlone:
     def test_broadcast_operands_survive_the_serial_path(self, stand_in_pulse):
         operands = _operands()
         before = _snapshot(*operands)
-        parfor(_endor_mims_ideal_algorithm, range(len(operands[6])), operands, serial=True)
+        items, broadcast = _loop_arguments(*operands)
+        parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=True)
         _assert_unchanged(before, *operands)
 
     @worker_cannot_see_a_patch
@@ -246,15 +283,18 @@ class TestTheBodyLeavesItsOperandsAlone:
     def test_broadcast_operands_survive_the_parallel_path(self, stand_in_pulse):
         operands = _operands()
         before = _snapshot(*operands)
-        parfor(_endor_mims_ideal_algorithm, range(len(operands[6])), operands, serial=False)
+        items, broadcast = _loop_arguments(*operands)
+        parfor(_endor_mims_ideal_algorithm, items, broadcast, serial=False)
         _assert_unchanged(before, *operands)
 
     def test_the_state_stack_is_not_written_back_from_inside_the_body(self, stand_in_pulse):
-        """The body returns its column and writes nothing into rho[:, n] itself."""
+        """The body returns its column and writes nothing into rho[:, n] itself, whose view its item is."""
         operands = _operands()
         rho = operands[0]
         start = rho.copy()
-        answer = _endor_mims_ideal_algorithm(*(3,) + operands)
+        items, broadcast = _loop_arguments(*operands)
+        assert np.shares_memory(items[3][0], rho)
+        answer = _endor_mims_ideal_algorithm(items[3], *broadcast)
         assert np.array_equal(rho, start)
         assert not np.array_equal(answer, start[:, 3])
 
@@ -264,7 +304,8 @@ class TestTheBodyOutput:
 
     def test_one_item_returns_a_complex_vector_of_the_state_dimension(self, stand_in_pulse):
         operands = _operands(dim=6)
-        column = _endor_mims_ideal_algorithm(*(2,) + operands)
+        items, broadcast = _loop_arguments(*operands)
+        column = _endor_mims_ideal_algorithm(items[2], *broadcast)
         assert isinstance(column, np.ndarray)
         assert column.shape == (6,)
         assert column.dtype == np.dtype(complex)
@@ -273,7 +314,8 @@ class TestTheBodyOutput:
         """The .m's two shaped_pulse_af calls: amplitude 1 then 0, at n_frq(n), n_dur, phase 0, n_rnk, 'expm'."""
         operands = _operands()
         parameters, n_frq = operands[2], operands[6]
-        _endor_mims_ideal_algorithm(*(1,) + operands)
+        items, broadcast = _loop_arguments(*operands)
+        _endor_mims_ideal_algorithm(items[1], *broadcast)
 
         assert len(stand_in_pulse) == 2
         on_call, off_call = stand_in_pulse
@@ -294,7 +336,9 @@ class TestTheBodyOutput:
         loop -- so this pins the loop's own contract only.
         """
         operands = _operands(n_freqs=0)
-        assert parfor(_endor_mims_ideal_algorithm, range(0), operands) == []
+        items, broadcast = _loop_arguments(*operands)
+        assert items == []
+        assert parfor(_endor_mims_ideal_algorithm, items, broadcast) == []
 
 
 @pytest.fixture(scope='module')
@@ -369,6 +413,104 @@ class TestTheWholeSequence:
         assert spectrum.max() > 10 * spectrum.min()
 
 
+def _parfor_recorder(monkeypatch):
+    """Record every parfor() call endor_mims_ideal() makes, and run the real loop.
+
+    The items are kept twice: as they were handed over, and as a deep copy taken at the call, because the call site
+    writes each answer into the stack once the loop has returned.
+    """
+    real_parfor = endor_module.parfor
+    calls = []
+
+    def recorder(body, items, broadcast=(), **options):
+        items = list(items)
+        calls.append(
+            {'body': body, 'items': copy.deepcopy(items), 'handed': items, 'broadcast': broadcast, 'options': options}
+        )
+        return real_parfor(body, items, broadcast, **options)
+
+    monkeypatch.setattr(endor_module, 'parfor', recorder)
+    return calls
+
+
+class TestEachRadiofrequencyIsAnItem:
+    """`rho(:,n)` is indexed by the loop variable alone in the `.m`, so a worker is sent its own column of the stack.
+
+    The broadcast goes to every worker of the pool and an item to the one worker that runs it, so the stack must
+    travel column by column in the items and not whole in the broadcast.
+    """
+
+    def test_an_item_is_one_column_and_one_frequency_and_the_broadcast_holds_no_state(
+        self, toy_endor_problem, monkeypatch
+    ):
+        from spintropy import operator, state
+
+        spin_system, parameters, H, R, K = toy_endor_problem
+        calls = _parfor_recorder(monkeypatch)
+        spectrum = endor_mims_ideal(spin_system, parameters, H, R, K)
+        assert spectrum.shape == (5,)
+
+        # One loop over the body, with no option
+        assert len(calls) == 1
+        call = calls[0]
+        assert call['body'] is _endor_mims_ideal_algorithm
+        assert call['options'] == {}
+
+        # The broadcast: the spin system, the parameters, the Liouvillian and the two nuclear pulse operators
+        broadcast = call['broadcast']
+        assert len(broadcast) == 5
+        assert broadcast[0]['bas']['formalism'] == 'sphten-liouv'
+        assert broadcast[1]['n_dur'] == parameters['n_dur'] and broadcast[1]['n_rnk'] == parameters['n_rnk']
+        assert [np.shape(element) for element in broadcast[2:]] == [(16, 16)] * 3
+        assert all(sps.issparse(element) for element in broadcast[3:])
+        assert all(np.size(value) <= 5 for value in broadcast[1].values())
+
+        # The state before the loop, from scipy's expm: a pi/2 pulse, the delay and a second pi/2 pulse
+        pulse = sla.expm(-1j * (np.pi / 2) * operator(spin_system, 'Lx', 0).toarray())
+        delay = sla.expm(-1j * parameters['tau'] * np.asarray(H + 1j * R + 1j * K))
+        prepared = pulse @ delay @ pulse @ np.asarray(state(spin_system, 'Lz', 0).todense()).ravel()
+        assert np.abs(prepared).max() > 0.1
+
+        # The items: one per radiofrequency, each that state as a column of sixteen numbers, and its frequency
+        assert len(call['items']) == 5
+        for n, (column, frequency) in enumerate(call['items']):
+            assert type(column) is np.ndarray and column.shape == (16,)
+            np.testing.assert_allclose(column, prepared, rtol=0, atol=1e-12)
+            assert frequency == parameters['n_frq'][n]
+
+        # Each column handed over is a view of the one stack, five columns wide: the client makes no second copy
+        stack = call['handed'][0][0].base
+        assert stack.shape == (16, 5)
+        assert all(column.base is stack for column, _ in call['handed'])
+        assert all(np.shares_memory(column, stack[:, n]) for n, (column, _) in enumerate(call['handed']))
+
+    def test_what_every_worker_is_sent_grows_only_by_the_frequency_list(self, toy_endor_problem, monkeypatch):
+        """Pickled apart from the spin system, the broadcast at twelve radiofrequencies is the broadcast at three
+        plus nine frequencies of eight bytes in the parameters, where nine columns of the state are 2304 bytes."""
+        spin_system, parameters, H, R, K = toy_endor_problem
+        calls = _parfor_recorder(monkeypatch)
+        for count in (3, 12):
+            endor_mims_ideal(spin_system, dict(parameters, n_frq=np.linspace(138e6, 148e6, count)), H, R, K)
+        assert [len(call['items']) for call in calls] == [3, 12]
+        small, large = (call['broadcast'] for call in calls)
+        assert len(small) == len(large) == 5
+
+        # The whole of the growth is the frequency list that the parameters hold
+        assert len(pickle.dumps(large[1:])) - len(pickle.dumps(small[1:])) == 8 * 9
+
+        # Without that list the two broadcasts pickle to the same number of bytes
+        def without_the_frequencies(broadcast):
+            lighter = {key: value for key, value in broadcast[1].items() if key != 'n_frq'}
+            return (lighter, *broadcast[2:])
+
+        assert len(pickle.dumps(without_the_frequencies(large))) == len(pickle.dumps(without_the_frequencies(small)))
+
+        # An item pickles to one column and one frequency, whatever the number of radiofrequencies
+        weights = [{len(pickle.dumps(item)) for item in call['handed']} for call in calls]
+        assert weights[0] == weights[1] and len(weights[0]) == 1
+        assert 16 * 16 < min(weights[0]) < 2 * 16 * 16
+
+
 class TestASingleNucleus:
     """`for n=parameters.nuclei` takes a scalar, as a 1x1 row, and so does endor_mims_ideal()."""
 
@@ -383,12 +525,14 @@ class TestASingleNucleus:
     def test_it_gives_what_the_m_gives(self, toy_endor_problem):
         """endor_mims_ideal.m with nuclei=2, electrons=1 on this problem, in R2025b.
 
-        The two sides differ by 4e-10 of the signal at both frequencies, on the list form
-        too, so this bounds the agreement rather than claiming rounding."""
+        The port's bits move with the BLAS thread count. With one or two threads the two sides differ by 3.7e-9 and
+        1.2e-9 of the signal at the two frequencies, and at 3, 4, 8 and 25 threads by 1.1e-9 and 6.0e-10;
+        the list form was compared at one width only. Either way this bounds the agreement rather than claiming
+        rounding."""
         spin_system, parameters, H, R, K = toy_endor_problem
         frequencies = np.array([138e6, 143e6])
         spectrum = endor_mims_ideal(spin_system, dict(parameters, nuclei=1, n_frq=frequencies), H, R, K)
-        matlab = np.array([0.00011794503140334436j, -0.00071808725199507927j])
+        matlab = np.array([0.00011794517606163025j, -0.00071808729570598949j])
         assert spectrum.shape == (2,)
         np.testing.assert_allclose(spectrum, matlab, rtol=1e-8)
 
@@ -417,8 +561,10 @@ def test_a_device_stack_hands_the_pulse_its_device_column(monkeypatch):
         return _fake_shaped_pulse_af(spin_system, L0, Lx, Ly, to_host(rho), *rest)
 
     monkeypatch.setattr(endor_module, 'shaped_pulse_af', device_pulse)
-    rho, *rest = operands
-    columns = [_endor_mims_ideal_algorithm(n, DeviceArray(rho.copy()), *rest) for n in range(rho.shape[1])]
+    rho, n_frq = operands[0], operands[6]
+    items, broadcast = _loop_arguments(DeviceArray(rho.copy()), *operands[1:])
+    assert all(isinstance(column, DeviceArray) and frequency == n_frq[n] for n, (column, frequency) in enumerate(items))
+    columns = [_endor_mims_ideal_algorithm(item, *broadcast) for item in items]
     assert len(handed) == 2 * rho.shape[1]
     assert all(isinstance(state, DeviceArray) and state.shape == (rho.shape[0], 1) for state in handed)
     for column, reference in zip(columns, _reference_columns(*operands), strict=True):

@@ -55,7 +55,7 @@ def trosy_fluorine_sym():
 
     # Magnetic field grid
     lin_freq = np.linspace(200, 800, 20)
-    _, gamma_H = spin('1H')
+    _, gamma_H, _ = spin('1H')
     B0 = 2 * np.pi * lin_freq * 1e6 / gamma_H
 
     # Preallocate arrays

@@ -69,7 +69,7 @@ def mq_excitation():
 
     # 400 MHz magnet
     # DIV: 5b61d6c5af2c6e1fcb9d41
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     sys = {'magnet': 2 * np.pi * 400e6 / gamma_1H}
     sys['isotopes'] = ['27Al']
 

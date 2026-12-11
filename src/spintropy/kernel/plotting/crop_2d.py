@@ -99,8 +99,8 @@ def crop_2d(
     axis_f2_hz = ft_axis(parameters['offset'][1], parameters['sweep'][1], spec.shape[1])
 
     # Convert the units to ppm
-    _, gamma_f1 = spin(parameters['spins'][0])
-    _, gamma_f2 = spin(parameters['spins'][1])
+    _, gamma_f1, _ = spin(parameters['spins'][0])
+    _, gamma_f2, _ = spin(parameters['spins'][1])
     axis_f1_ppm = 1e6 * (2.0 * np.pi) * axis_f1_hz / (gamma_f1 * spin_system['inter']['magnet'])
     axis_f2_ppm = 1e6 * (2.0 * np.pi) * axis_f2_hz / (gamma_f2 * spin_system['inter']['magnet'])
 

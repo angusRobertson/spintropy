@@ -76,7 +76,7 @@ def serial_path():
 def spin_system():
     """The case study's 27Al system: one spin 5/2, quadrupolar, labframe."""
 
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     sys = {'magnet': 2 * np.pi * 400e6 / gamma_1H, 'isotopes': ['27Al']}
     inter = {
         'coupling': {'matrix': [[eeqq2nqi(3.0e6, 1.0, 5 / 2, [0, 0, 0])]]},

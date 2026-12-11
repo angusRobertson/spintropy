@@ -84,7 +84,7 @@ def rlx_sbm(
 
     # Magnetogyric ratio of the nucleus
     # DIV: c269b8cbd14184199a66c2
-    _, gamma_n = spin(nucleus)
+    _, gamma_n, _ = spin(nucleus)
 
     # Larmor frequencies
     omega_i = abs(gamma_n * B0)

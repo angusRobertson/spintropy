@@ -70,7 +70,7 @@ def _extent(data, method):
 
 def test_mri_2d_plot_kspace_k1_spans_full_max_freq():
     """The phase-encode k axis runs from -max_freq_1 to +max_freq_1, over 2*pi."""
-    _, gamma = spin('1H')
+    _, gamma, _ = spin('1H')
     max_freq_1 = gamma * PARAMETERS['pe_grad_dur'] * PARAMETERS['pe_grad_amp']
     max_freq_2 = gamma * PARAMETERS['ro_grad_dur'] * PARAMETERS['ro_grad_amp']
 
@@ -136,7 +136,7 @@ def test_each_axis_of_a_non_square_phantom_has_its_own_pitch():
 def test_the_image_branch_puts_its_corner_pixel_centres_at_the_field_of_view():
     """mri_2d_plot.m's fov1 is rows*pi/max_freq and fov2 columns*2*pi/max_freq; imagesc centres the corners there."""
     rows, columns = 5, 3
-    _, gamma = spin('1H')
+    _, gamma, _ = spin('1H')
     fov1 = rows * np.pi / (gamma * PARAMETERS['pe_grad_dur'] * PARAMETERS['pe_grad_amp'])
     fov2 = columns * 2 * np.pi / (gamma * PARAMETERS['ro_grad_dur'] * PARAMETERS['ro_grad_amp'])
     x_centres, y_centres = _corner_centres(rows, columns, 'image', dict(PARAMETERS))
@@ -146,7 +146,7 @@ def test_the_image_branch_puts_its_corner_pixel_centres_at_the_field_of_view():
 
 def test_the_k_space_branch_puts_its_corner_pixel_centres_at_the_k_limits():
     """mri_2d_plot.m's k1 runs over +-max_freq_1/(2*pi) and its k2 over +-max_freq_2/(4*pi)."""
-    _, gamma = spin('1H')
+    _, gamma, _ = spin('1H')
     max_freq_1 = gamma * PARAMETERS['pe_grad_dur'] * PARAMETERS['pe_grad_amp']
     max_freq_2 = gamma * PARAMETERS['ro_grad_dur'] * PARAMETERS['ro_grad_amp']
     x_centres, y_centres = _corner_centres(5, 3, 'k-space', dict(PARAMETERS))

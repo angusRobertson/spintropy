@@ -55,6 +55,9 @@ def deptq_strychnine():
     parameters['J'] = 150
     parameters['beta'] = 3 * np.pi / 4
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Create the spin system structure
     spin_system = create(sys, inter)
 
@@ -65,10 +68,11 @@ def deptq_strychnine():
     spectrum = np.zeros(parameters['zerofill'], dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: d680a95f50e6e234a4949a
     spectrum = parfor(
         isotopomer_fid_1d,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, deptq, [['exp', 6]]),
+        subsystems,
+        (bas, parameters, spin_system, deptq, [['exp', 6]]),
         reduction=operator.add,
         initial=spectrum,
     )

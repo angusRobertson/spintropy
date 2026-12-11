@@ -55,7 +55,7 @@ def hmqc_sucrose():
     sys['magnet'] = 5.9
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -87,10 +87,11 @@ def hmqc_sucrose():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 2076aff2704323d2609c92
     spectrum = parfor(
         isotopomer_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hmqc, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, hmqc, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

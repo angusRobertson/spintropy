@@ -800,7 +800,103 @@ def test_a_polyadic_diffusion_generator_inflates_to_the_sparse_one(grid):
     assert isinstance(polyadic_generator, Polyadic)
     assert sps.issparse(sparse_generator)
 
+    # Fourier derivatives are applied by FFT under 'polyadic': the generator acts, and has no matrix to open
+    if grid['deriv'][0] == 'fourier':
+        with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+            inflate(polyadic_generator)
+        states = _complex_states(sparse_generator.shape[0])
+        reference = sparse_generator @ states
+        difference = polyadic_generator @ states - reference
+        assert np.max(np.abs(difference)) <= 1e-11 * np.max(np.abs(reference))
+        return
+
     # The inflated polyadic is the sparse generator to rounding
     reference = sparse_generator.toarray()
     difference = inflate(polyadic_generator).toarray() - reference
     assert np.max(np.abs(difference)) <= 1e-13 * np.max(np.abs(reference))
+
+
+def _flow_system_without_clean_up(enable):
+    """The three-state system with clean-up off, so that rounding each core is not rounding their product."""
+
+    system = _flow_system(enable)
+    system['sys']['disable'] = ['clean-up']
+    return system
+
+
+def _complex_states(dimension):
+    """Two complex columns with no symmetry."""
+
+    ramp = np.arange(1, 2 * dimension + 1)
+    return (np.sin(ramp) + 1j * np.cos(ramp)).reshape(dimension, 2, order='F')
+
+
+def _fourier_cases():
+    """Samples in one to three dimensions whose Fourier generators compose flow with every kind of diffusion."""
+
+    cases = []
+    for npts in ([11], [10, 11], [10, 11, 12]):
+        ndim = len(npts)
+        nvoxels = int(np.prod(npts))
+        grid_shape = tuple(npts) if ndim > 1 else (npts[0], 1)
+        base = {'npts': list(npts), 'dims': [float(n + 1) for n in range(ndim)], 'deriv': ['fourier']}
+        flow = (0.02 + 0.01 * np.sin(np.arange(1, nvoxels + 1))).reshape(grid_shape, order='F')
+        coefficient = (0.01 + 0.001 * np.cos(np.arange(1, nvoxels + 1))).reshape(grid_shape, order='F')
+
+        # Variable flow with a uniform diffusion tensor that couples every pair of axes
+        tensor = 0.1 * np.eye(ndim) + 0.01 * np.ones((ndim, ndim))
+        uniform = {**base, 'u': flow, 'diff': float(tensor[0, 0]) if ndim == 1 else tensor}
+        cases.append(pytest.param(uniform, id=f'{ndim}d-flow-and-tensor'))
+
+        # Variable flow with a diffusion coefficient that varies from voxel to voxel
+        field = {**base, 'u': flow, 'dxx': coefficient}
+        if ndim > 1:
+            field.update(dxy=np.zeros(grid_shape), dyx=np.zeros(grid_shape), dyy=coefficient)
+        if ndim > 2:
+            field.update(
+                dxz=np.zeros(grid_shape),
+                dyz=np.zeros(grid_shape),
+                dzx=np.zeros(grid_shape),
+                dzy=np.zeros(grid_shape),
+                dzz=coefficient,
+            )
+        cases.append(pytest.param(field, id=f'{ndim}d-flow-and-tensor-field'))
+    return cases
+
+
+@pytest.mark.parametrize('grid', _fourier_cases())
+def test_a_fourier_polyadic_generator_acts_as_the_sparse_one(grid):
+    """With 'polyadic' enabled the Fourier generator is applied by FFT, and acts as the sparse generator does.
+
+    Action and adjoint action on complex columns, in one, two and three
+    dimensions: variable-coefficient flow composed with a uniform anisotropic
+    diffusion tensor, and with a diffusion coefficient that varies by voxel.
+    """
+
+    polyadic_generator = v2fplanck(_flow_system_without_clean_up(['polyadic']), copy.deepcopy(grid))
+    sparse_generator = v2fplanck(_flow_system_without_clean_up([]), copy.deepcopy(grid))
+    assert isinstance(polyadic_generator, Polyadic)
+    assert sps.issparse(sparse_generator)
+    assert polyadic_generator.shape == sparse_generator.shape
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        inflate(polyadic_generator)
+
+    states = _complex_states(sparse_generator.shape[0])
+    reference = sparse_generator @ states
+    tolerance = 1e-10 * np.max(np.abs(reference))
+    np.testing.assert_allclose(polyadic_generator @ states, reference, rtol=0, atol=tolerance)
+    adjoint_reference = sparse_generator.conj().T @ states
+    np.testing.assert_allclose(
+        polyadic_generator.conj().T @ states, adjoint_reference, rtol=0, atol=1e-10 * np.max(np.abs(adjoint_reference))
+    )
+
+
+def test_a_finite_difference_polyadic_generator_keeps_numeric_cores():
+    """Finite differences are unchanged by the FFT route: the polyadic generator still inflates."""
+
+    grid = {'npts': [10, 12], 'dims': [1.0, 1.2], 'deriv': ['period', 5], 'u': 0.2, 'v': 0.1, 'diff': 0.01}
+    polyadic_generator = v2fplanck(_flow_system_without_clean_up(['polyadic']), copy.deepcopy(grid))
+    sparse_generator = v2fplanck(_flow_system_without_clean_up([]), copy.deepcopy(grid))
+    assert isinstance(polyadic_generator, Polyadic)
+    reference = sparse_generator.toarray()
+    assert np.max(np.abs(inflate(polyadic_generator).toarray() - reference)) <= 1e-13 * np.max(np.abs(reference))

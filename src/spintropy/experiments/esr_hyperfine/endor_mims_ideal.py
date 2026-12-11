@@ -69,11 +69,13 @@ from spintropy import operator, parfor, shaped_pulse_af, sim2liouv, state, step
 from spintropy.kernel.backend import is_gpu, to_cpu, to_gpu
 
 
-def _endor_mims_ideal_algorithm(n, rho, spin_system, parameters, L, Nx, Ny, n_frq):
-    """One radiofrequency."""
+def _endor_mims_ideal_algorithm(radiofrequency, spin_system, parameters, L, Nx, Ny):
+    """One radiofrequency: its column of the state stack and its frequency."""
 
-    # Take this radiofrequency's copy of the state as a column vector, where the stack lives
-    col = rho[:, n]
+    # Unpack this radiofrequency's copy of the state and its frequency
+    col, rf_frq = radiofrequency
+
+    # Make the copy a column vector, where the stack lives
     if sps.issparse(col):
         col = col.toarray().ravel()
     col_2d = col.ravel().reshape(-1, 1) if is_gpu(col) else np.asarray(col).ravel().reshape(-1, 1)
@@ -85,7 +87,7 @@ def _endor_mims_ideal_algorithm(n, rho, spin_system, parameters, L, Nx, Ny, n_fr
         Nx,
         Ny,
         col_2d,
-        n_frq[n],
+        rf_frq,
         1,
         parameters['n_dur'],
         0,
@@ -100,7 +102,7 @@ def _endor_mims_ideal_algorithm(n, rho, spin_system, parameters, L, Nx, Ny, n_fr
         Nx,
         Ny,
         col_2d,
-        n_frq[n],
+        rf_frq,
         0,
         parameters['n_dur'],
         0,
@@ -167,11 +169,12 @@ def endor_mims_ideal(
     n_frq = np.asarray(parameters['n_frq']).ravel()
     rho = np.column_stack([rho] * len(n_frq)) if rho.ndim == 1 else np.hstack([rho] * len(n_frq))
 
-    # Loop over the radiofrequency array
+    # Loop over the radiofrequency array, each with its column of the stack and its frequency
+    # KEEP: 5324a2c8a12294253f98eb
     blasted_columns = parfor(
         _endor_mims_ideal_algorithm,
-        range(len(n_frq)),
-        (rho, spin_system, parameters, L, Nx, Ny, n_frq),
+        list(zip([rho[:, n] for n in range(len(n_frq))], n_frq, strict=True)),
+        (spin_system, parameters, L, Nx, Ny),
     )
 
     # Collect the blasted columns back into the state stack, on the device when the stack is there

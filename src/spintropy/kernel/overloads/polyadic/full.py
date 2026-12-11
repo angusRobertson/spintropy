@@ -64,6 +64,8 @@ def full(p: Polyadic) -> np.ndarray:
     # Process nested polyadics in cores
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
+            if callable(p.cores[n][k]):
+                raise ValueError('function handle cores cannot be materialised.')
             if isinstance(p.cores[n][k], Polyadic):
                 p.cores[n][k] = full(p.cores[n][k])
     for n in range(len(p.prefix)):

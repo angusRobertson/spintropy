@@ -67,7 +67,7 @@ def energy_levels():
     )
 
     # omega_j scan from 0 to omega_e
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     omega_e = sys['magnet'] * gamma_e
     omega_j = np.linspace(-3 * omega_e, 3 * omega_e, 1000)
 

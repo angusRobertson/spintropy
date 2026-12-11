@@ -121,7 +121,7 @@ def zulf_abrupt(
 
     # Magnetogyric ratio weights relative to 1H
     gammas = np.asarray(spin_system['inter']['gammas'])
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     weights = gammas / gamma_1H
 
     nspins = spin_system['comp']['nspins']

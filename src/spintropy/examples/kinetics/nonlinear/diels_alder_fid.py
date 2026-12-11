@@ -6,9 +6,10 @@ The examples cannot hold this function themselves. A runner may exec an
 example into a bare dict that never enters sys.modules, so a def in it has
 no importable qualified name and parfor() cannot pickle it out to a worker.
 
-The loop item n is the acquisition time in seconds: the loop in
-diels_alder_spec runs over the acquisition seconds themselves, and the item
-both selects the initial condition and opens the timing grid.
+The loop item is one acquisition: its time n in seconds, which opens the
+timing grid, and the column of the spin state trajectory at that time, which
+is the initial condition. diels_alder_spec picks the column, so the item
+holds the one state the acquisition starts from.
 
 This body does NOT merge with reacting_fid in examples/microfluidics/, whose
 text is nearly identical: that one has two reaction channels and four
@@ -16,18 +17,18 @@ reaction generators, this one has one channel and two.
 
 Syntax:
 
-    current_fid = diels_alder_fid(n, chem_traj, chem_time_grid,
-                                  spin_system, Hy, parameters, nmr_dt, H,
-                                  R, G, Hp, rrc, A, B)
+    current_fid = diels_alder_fid(acquisition, spin_system, Hy,
+                                  parameters, nmr_dt, H, R, G, Hp,
+                                  rrc, A, B)
 
 Parameters:
 
-    n              - acquisition time, seconds
-
-    chem_traj      - spin state trajectory over
-                     the chemistry time grid
-
-    chem_time_grid - chemistry time grid, seconds
+    acquisition    - two-element tuple: the acqui-
+                     sition time n, seconds, and
+                     the spin state at that time,
+                     an N x 1 column of the tra-
+                     jectory over the chemistry
+                     time grid
 
     spin_system    - spin system object
 
@@ -72,21 +73,16 @@ from spintropy import hdot, report, step
 from spintropy.kernel.backend import is_gpu, to_cpu, to_gpu
 
 
-def diels_alder_fid(n, chem_traj, chem_time_grid, spin_system, Hy, parameters, nmr_dt, H, R, G, Hp, rrc, A, B):
+def diels_alder_fid(acquisition, spin_system, Hy, parameters, nmr_dt, H, R, G, Hp, rrc, A, B):
     """
     One acquisition time's free induction decay during the cycloaddition.
 
     Parameters
     ----------
-    n : int
-        Acquisition time, in seconds.
-
-    chem_traj : ndarray
-        Spin state trajectory, one column per point of
-        ``chem_time_grid``.
-
-    chem_time_grid : ndarray
-        Chemistry time grid, in seconds.
+    acquisition : tuple
+        The acquisition time ``n``, in seconds, and the spin state at
+        that time: an N x 1 column of the spin state trajectory over
+        the chemistry time grid.
 
     spin_system : dict
         Spin system object.
@@ -123,10 +119,8 @@ def diels_alder_fid(n, chem_traj, chem_time_grid, spin_system, Hy, parameters, n
         ``parameters['nsteps'] + 1`` complex points.
     """
 
-    # Pull the initial condition
-    # DIV: 49ec2c859cf9825c2c0848
-    idx = np.argmin(np.abs(chem_time_grid - n))
-    eta = chem_traj[:, [idx]]
+    # Pull the acquisition time and the initial condition
+    n, eta = acquisition
 
     # Apply the excitation pulse
     eta = step(spin_system, Hy, eta, np.pi / 2)

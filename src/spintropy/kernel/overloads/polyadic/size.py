@@ -60,6 +60,12 @@ def size(p: Polyadic, dim: int | None = None) -> list[int] | int:
     if dim is not None:
         _grumble(dim)
 
+    # Combine stored implicit dimensions with matrix dimensions
+    core_dims = list(p.core_dims[0])
+    for k in range(len(core_dims)):
+        if core_dims[k] is None:
+            core_dims[k] = _get_shape(p.cores[0][k])
+
     # Get row dimension
     if len(p.prefix) > 0:
         # The leftmost matrix in the prefix
@@ -67,8 +73,8 @@ def size(p: Polyadic, dim: int | None = None) -> list[int] | int:
     else:
         # The cores of the polyadic
         nrows = 1
-        for k in range(len(p.cores[0])):
-            nrows *= _get_shape(p.cores[0][k])[0]
+        for dims in core_dims:
+            nrows *= dims[0]
 
     # Get column dimension
     if len(p.suffix) > 0:
@@ -77,8 +83,8 @@ def size(p: Polyadic, dim: int | None = None) -> list[int] | int:
     else:
         # The cores of the polyadic
         ncols = 1
-        for k in range(len(p.cores[0])):
-            ncols *= _get_shape(p.cores[0][k])[1]
+        for dims in core_dims:
+            ncols *= dims[1]
 
     # Compose the answer
     if dim is None:
@@ -99,7 +105,7 @@ def _get_shape(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> tuple[int
 
     if isinstance(obj, Polyadic):
         return tuple(size(obj))
-    if hasattr(obj, 'shape'):
+    if len(getattr(obj, 'shape', ())) > 0:
         return obj.shape
     # Scalar
     return (1, 1)

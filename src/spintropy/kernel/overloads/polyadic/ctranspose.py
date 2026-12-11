@@ -49,7 +49,13 @@ def ctranspose(p: Polyadic) -> Polyadic:
     # Conjugate-transpose every core
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
-            p.cores[n][k] = _ctranspose(p.cores[n][k])
+            if callable(p.cores[n][k]):
+                action = p.cores[n][k]
+                p.cores[n][k] = p.core_adj[n][k]
+                p.core_adj[n][k] = action
+                p.core_dims[n][k] = p.core_dims[n][k][::-1]
+            else:
+                p.cores[n][k] = _ctranspose(p.cores[n][k])
 
     # Process prefix and suffix: swap and conjugate-transpose
     new_prefix = list(reversed(p.suffix))

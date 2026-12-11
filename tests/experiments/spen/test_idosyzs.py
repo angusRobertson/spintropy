@@ -179,7 +179,7 @@ def test_a_polyadic_run_gives_the_intensity_of_the_default_run(spin_system, poly
     assert polyadic_inten == pytest.approx(default_inten, rel=1e-9, abs=0.0)
 
     # MATLAB R2025b, idosyzs.m with sys.enable={'polyadic'} on this problem
-    assert polyadic_inten == pytest.approx(0.127887681453982, rel=1e-9, abs=0.0)
+    assert polyadic_inten == pytest.approx(0.12788771647849564, rel=1e-9, abs=0.0)
 
 
 @pytest.mark.parametrize('slot', range(4))

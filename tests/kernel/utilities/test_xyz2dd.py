@@ -17,12 +17,13 @@ import inspect
 import numpy as np
 import pytest
 
-from spintropy import xyz2dd
+from spintropy import spin, xyz2dd
 
-# Reference values recomputed from the xyz2dd.m formula with the .m's own
-# hbar = 1.054571628e-34 and the package's magnetogyric ratios, at 1 Angstrom
-D_HH_1ANG = 754737.096361484
-D_HC_1ANG = 189819.22876188898
+# The xyz2dd.m formula with the .m's own constants and the magnetogyric ratios spin() gives, at 1 Angstrom
+HBAR = 1.054571628e-34
+MU0 = 4 * np.pi * 1e-7
+D_HH_1ANG = spin('1H')[1] * spin('1H')[1] * HBAR * MU0 / (4 * np.pi * (1.0 * 1e-10) ** 3)
+D_HC_1ANG = spin('1H')[1] * spin('13C')[1] * HBAR * MU0 / (4 * np.pi * (1.0 * 1e-10) ** 3)
 
 ORIGIN = np.array([0.0, 0.0, 0.0])
 Z_ONE = np.array([0.0, 0.0, 1.0])

@@ -52,8 +52,13 @@ def _probe(spin_system, parameters, H, R, K, G, F):
 
 
 def _spin_system(formalism):
-    """One proton with zero offset, in the given formalism."""
-    sys = {'magnet': 14.1, 'isotopes': ['1H']}
+    """One proton with zero offset, in the given formalism.
+
+    The field is 9.4 T because there a proton with no shift has a rotating-frame Zeeman frequency of exactly zero. At
+    14.1 T that frequency rounds to one unit in the last place of the Larmor frequency, 4.8e-7 rad/s, in MATLAB as here,
+    and the silent problem would precess.
+    """
+    sys = {'magnet': 9.4, 'isotopes': ['1H']}
     inter = {'zeeman': {'scalar': [0.0]}}
     bas = {'formalism': formalism, 'approximation': 'none'}
     return test_spin_system(sys, inter, bas)
@@ -176,6 +181,11 @@ def test_press_2d_runs_and_rotates_as_matlab(sphten, form):
 def test_press_2d_lone_90_is_flat_in_time(sphten):
     """With no background the acquired signal does not evolve."""
     spin_system, problem = sphten
+
+    # The premise: the silent problem has no background at all
+    background = problem['H'] + problem['F'] + 1j * problem['R'] + 1j * problem['K']
+    assert abs(sps.csc_matrix(background)).max() == 0
+
     reference = _lone_90(spin_system, problem)
     np.testing.assert_allclose(reference, np.full(NPOINTS, reference[0]), rtol=1e-12, atol=0)
 

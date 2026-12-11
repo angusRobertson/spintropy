@@ -90,8 +90,8 @@ def diamond_nv0_es(parameters: dict) -> tuple[dict, dict]:
     if parameters['nitrogen'] == '15N':
         nucleus: dict = {'iso': '15N', 'a_tensor': a_matrix}
     elif parameters['nitrogen'] == '14N':
-        _, gamma_14n = spin('14N')
-        _, gamma_15n = spin('15N')
+        _, gamma_14n, _ = spin('14N')
+        _, gamma_15n, _ = spin('15N')
         scale = gamma_14n / gamma_15n
         nucleus = {'iso': '14N', 'a_tensor': scale * a_matrix}
     else:

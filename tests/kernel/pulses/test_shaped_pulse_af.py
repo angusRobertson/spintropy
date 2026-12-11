@@ -236,21 +236,21 @@ def test_every_call_site_in_the_package_discards_both_outputs():
 MATLAB_LPLUS_COLUMN = np.array(
     [
         0.000000000000000e00 + 0.000000000000000e00j,
-        5.825616235797948e-01 + 3.983759379570613e-01j,
-        4.262942468640228e-03 + 1.028619752316388e-03j,
-        1.353619955057783e-05 - 1.718017297512797e-06j,
-        -7.029365695583697e-01 - 7.685017292663644e-03j,
-        -1.652191931712660e-03 - 1.155478093730931e-03j,
-        -3.409648966968406e-03 + 4.335572522581466e-02j,
-        2.393980719038494e-05 + 2.766803493393715e-04j,
-        3.591946393608319e-03 + 6.248984729972196e-02j,
-        2.207337179690281e-02 - 3.747533876952350e-02j,
-        2.016118835231354e-03 + 2.219038119290087e-08j,
-        1.246485024977207e-05 - 1.567318503580821e-06j,
-        2.761933841735923e-03 - 3.489053882028085e-04j,
-        -1.718690526525686e-03 - 8.259453369678378e-04j,
-        9.615367158783657e-06 - 2.983764264673711e-06j,
-        1.034437379299135e-07 - 2.929253995591255e-09j,
+        5.825616086197325e-01 + 3.983759598397351e-01j,
+        4.262942435786747e-03 + 1.028619828935856e-03j,
+        1.353619946433903e-05 - 1.718017287609041e-06j,
+        -7.029365695617411e-01 - 7.685017283825843e-03j,
+        -1.652191893644347e-03 - 1.155478156931267e-03j,
+        -3.409648936204381e-03 + 4.335572517471389e-02j,
+        2.393980720684502e-05 + 2.766803493754453e-04j,
+        3.591946394013923e-03 + 6.248984729983353e-02j,
+        2.207337319987756e-02 - 3.747533788147999e-02j,
+        2.016118840255739e-03 + 2.219247107075931e-08j,
+        1.246485026849601e-05 - 1.567318498339046e-06j,
+        2.761933841734759e-03 - 3.489053882016708e-04j,
+        -1.718690490183888e-03 - 8.259454014604713e-04j,
+        9.615367265749671e-06 - 2.983764488272797e-06j,
+        1.034437387051594e-07 - 2.929253993994064e-09j,
     ]
 )
 
@@ -530,11 +530,118 @@ def test_with_polyadic_enabled_the_generator_stays_polyadic(spin_system, pulse, 
     assert all(isinstance(generator, Polyadic) for generator in generators)
 
 
-def test_with_polyadic_enabled_the_expm_method_meets_the_refusal_of_propagator(spin_system, pulse):
-    """The 'expm' branch hands propagator() the generator, which refuses a polyadic one."""
+def _record_derivative_requests(monkeypatch):
+    """Record the option list each call hands to fourdif, and differentiate as before."""
+    requests = []
+    real_fourdif = spaf.fourdif
 
-    with pytest.raises(ValueError, match=r'L is a polyadic - use evolution\(\) instead\.'):
-        _call(_with_enable(spin_system, ['polyadic']), pulse, 'expm')
+    def recording_fourdif(deriv_system, *args, **kwargs):
+        requests.append(list(deriv_system['sys']['enable']))
+        return real_fourdif(deriv_system, *args, **kwargs)
+
+    monkeypatch.setattr(spaf, 'fourdif', recording_fourdif)
+    return requests
+
+
+def _record_propagator_generators(monkeypatch):
+    """Record the generator handed to each propagator() call, and exponentiate as before."""
+    generators = []
+    real_propagator = spaf.propagator
+
+    def recording_propagator(spin_system, generator, time_step):
+        generators.append(generator)
+        return real_propagator(spin_system, generator, time_step)
+
+    monkeypatch.setattr(spaf, 'propagator', recording_propagator)
+    return generators
+
+
+@pytest.mark.parametrize(
+    'enable, method, requested',
+    [
+        (['polyadic'], 'expv', ['polyadic']),
+        (['polyadic'], 'evolution', ['polyadic']),
+        (['polyadic'], 'expm', []),
+        (['greedy', 'polyadic'], 'expm', ['greedy']),
+        ([], 'expv', []),
+        ([], 'evolution', []),
+        ([], 'expm', []),
+        (['greedy'], 'expv', ['greedy']),
+    ],
+)
+def test_the_phase_derivative_is_implicit_only_with_polyadic_and_an_action_method(
+    spin_system, pulse, monkeypatch, enable, method, requested
+):
+    """'polyadic' asks fourdif for an implicit derivative under 'expv' and 'evolution', and never under 'expm'."""
+    requests = _record_derivative_requests(monkeypatch)
+    system = _with_enable(spin_system, list(enable))
+    _call(system, pulse, method)
+
+    assert requests == [requested]
+    assert system['sys']['enable'] == enable
+
+
+def test_with_polyadic_enabled_the_expm_method_keeps_its_explicit_generators(spin_system, pulse, monkeypatch):
+    """The 'expm' branch exponentiates the same complex sparse generators whether or not 'polyadic' is enabled."""
+    generators = _record_propagator_generators(monkeypatch)
+    plain_answer, _, plain_propagator = _call(spin_system, pulse, 'expm', return_prop=True)
+    plain_generators = list(generators)
+    generators.clear()
+    answer, _, propagator = _call(_with_enable(spin_system, ['polyadic']), pulse, 'expm', return_prop=True)
+
+    assert len(generators) == len(plain_generators) == NSLICES
+    for generator, plain_generator in zip(generators, plain_generators):
+        assert sps.issparse(generator)
+        assert generator.dtype == np.complex128
+        np.testing.assert_array_equal(generator.toarray(), plain_generator.toarray())
+    np.testing.assert_array_equal(answer, plain_answer)
+    np.testing.assert_array_equal(propagator, plain_propagator)
+
+
+def _action_only_background():
+    """A drift over two voxels whose spatial factor is an FFT derivative: it acts, and cannot be opened."""
+    from spintropy import Polyadic, fourdif
+
+    _, voxel_derivative = fourdif({'sys': {'enable': ['polyadic']}}, 2, 2)
+    _, voxel_matrix = fourdif({'sys': {'enable': []}}, 2, 2)
+    spin_part = np.diag([1.0, -0.5, 2.0])
+    return Polyadic([[voxel_derivative, sps.csc_matrix(spin_part)]]), sps.kron(voxel_matrix, spin_part, format='csc')
+
+
+@pytest.mark.parametrize('enable', [[], ['polyadic']])
+def test_the_expm_method_refuses_an_action_only_background(spin_system, pulse, enable):
+    """An explicit propagator needs matrices: a drift that only acts is refused where it would be opened."""
+    polyadic_controls, _ = _two_voxel_controls()
+    action_only_drift, _ = _action_only_background()
+
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        _call_with_controls(
+            _with_enable(spin_system, enable), (action_only_drift,) + pulse[1:], 'expm', polyadic_controls
+        )
+
+
+@pytest.mark.parametrize('method', ['expv', 'evolution'])
+def test_without_polyadic_enabled_an_action_only_background_is_refused_by_every_method(spin_system, pulse, method):
+    """With 'polyadic' off every operator is inflated, and an action-only drift cannot be."""
+    polyadic_controls, _ = _two_voxel_controls()
+    action_only_drift, _ = _action_only_background()
+
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        _call_with_controls(spin_system, (action_only_drift,) + pulse[1:], method, polyadic_controls)
+
+
+@pytest.mark.parametrize('method', ['expv', 'evolution'])
+def test_with_polyadic_enabled_an_action_only_background_gives_the_explicit_answer(spin_system, pulse, method):
+    """The action-only drift, kept implicit, reaches the state its explicit matrix reaches."""
+    polyadic_controls, plain_controls = _two_voxel_controls()
+    action_only_drift, explicit_drift = _action_only_background()
+
+    plain_answer = _call_with_controls(spin_system, (explicit_drift,) + pulse[1:], method, plain_controls)
+    implicit_answer = _call_with_controls(
+        _with_enable(spin_system, ['polyadic']), (action_only_drift,) + pulse[1:], method, polyadic_controls
+    )
+
+    np.testing.assert_allclose(implicit_answer, plain_answer, rtol=0, atol=1e-12 * np.abs(plain_answer).max())
 
 
 @pytest.mark.parametrize('method', ['expv', 'evolution'])
@@ -590,7 +697,7 @@ def _hand_built_generators(L0, Lx, Ly):
     """The generator of every slice, from dense Kronecker products of the operands."""
     from spintropy import fourdif
 
-    phases, d_dphi = fourdif(SPC_DIM, 1)
+    phases, d_dphi = fourdif({'sys': {'enable': []}}, SPC_DIM, 1)
     phases = np.asarray(phases).ravel() + RF_PHI
     spn_dim = L0.shape[0]
     drift = np.kron(np.eye(SPC_DIM), _dense(L0))
@@ -600,11 +707,11 @@ def _hand_built_generators(L0, Lx, Ly):
 
 
 def _dense(matrix):
-    """A dense array of a sparse matrix, a polyadic or an array."""
+    """A dense array of a sparse matrix, a polyadic or an array; an action-only polyadic is opened by its action."""
     from spintropy import Polyadic
 
     if isinstance(matrix, Polyadic):
-        return matrix.full()
+        return matrix @ np.eye(matrix.shape[1])
     return matrix.toarray() if sps.issparse(matrix) else np.asarray(matrix)
 
 
@@ -634,7 +741,11 @@ def test_with_polyadic_enabled_each_generator_is_a_polyadic_of_the_hand_built_su
     assert len(generators) == NSLICES
     for generator, hand_built in zip(generators, expected):
         assert isinstance(generator, Polyadic)
-        np.testing.assert_allclose(generator.full(), hand_built, rtol=0, atol=1e-12 * np.abs(hand_built).max())
+        np.testing.assert_allclose(_dense(generator), hand_built, rtol=0, atol=1e-12 * np.abs(hand_built).max())
+
+        # The phase derivative inside it is applied by FFT, so the generator has no matrix to open
+        with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+            generator.full()
 
 
 def test_without_polyadic_enabled_a_polyadic_drift_gives_the_hand_built_complex_sparse_sum(

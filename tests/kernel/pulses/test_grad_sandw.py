@@ -24,8 +24,8 @@ G_DURS = np.array([1e-3, 1e-3])
 S_FACS = np.array([1.0, 1.0])
 
 # What grad_sandw.m returned for the inputs below, MATLAB R2025b: the proton's and the carbon's element
-MATLAB_PROTON_ELEMENT = -3.303021661640243e-02
-MATLAB_CARBON_ELEMENT = 2.647814740577480e-01
+MATLAB_PROTON_ELEMENT = -3.303021632904415e-02
+MATLAB_CARBON_ELEMENT = 2.648252225747807e-01
 
 
 def proton_carbon(disable=()):
@@ -44,7 +44,7 @@ def full(matrix) -> np.ndarray:
 
 def factor(isotope, g_amps) -> float:
     """sin(phi/2)/(phi/2) for one isotope under this gradient pair."""
-    _, gamma = spin(isotope)
+    _, gamma, _ = spin(isotope)
     phi = 1e-4 * (g_amps[0] + g_amps[1]) * S_LEN * G_DURS[0] * abs(gamma)
     return float(np.sinc(phi / (2 * np.pi)))
 

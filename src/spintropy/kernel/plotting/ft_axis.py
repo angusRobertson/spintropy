@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from spintropy import mlinspace
+
 
 def ft_axis(
     offset: int | float | np.integer | np.floating,
@@ -52,7 +54,8 @@ def ft_axis(
     npoints = int(npoints)
 
     # Axis with an extra point
-    ax = np.linspace(-sweep / 2, sweep / 2, npoints + 1)
+    # BUG: c21557cc17c16448789cac
+    ax = mlinspace(-sweep / 2, sweep / 2, npoints + 1)
 
     # Odd and even point counts
     if npoints % 2 == 1:

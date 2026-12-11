@@ -55,7 +55,7 @@ def allfinite(p: Polyadic) -> bool:
     # Check the core array
     for n in range(len(p.cores)):
         for k in range(len(p.cores[n])):
-            if not _is_allfinite(p.cores[n][k]):
+            if not callable(p.cores[n][k]) and not _is_allfinite(p.cores[n][k]):
                 return False
 
     # Check prefix and suffix arrays

@@ -50,7 +50,7 @@ def hcch_cosy_gb1():
     bas['prox_level'] = 1
 
     # Algorithmic options
-    sys['enable'] = ['greedy', 'prop_cache']
+    sys['enable'] = ['zte', 'greedy', 'prop_cache']
 
     # Sequence parameters
     parameters = {}

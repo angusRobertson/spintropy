@@ -29,7 +29,7 @@ def quad_relaxation_1():
     sys = {'magnet': 14.1, 'isotopes': ['14N']}
 
     # Spin quantum number and quadrupolar tensor
-    s_mult, _ = spin(sys['isotopes'][0])
+    s_mult, _, _ = spin(sys['isotopes'][0])
     s_qnum = (s_mult - 1) / 2
     inter = {'coupling': {'matrix': [[None]]}}
     inter['coupling']['matrix'][0][0] = eeqq2nqi(1.18e6, 0.53, s_qnum, [0, 0, 0])
@@ -51,7 +51,7 @@ def quad_relaxation_1():
     R = relaxation(spin_system)
 
     # Textbook relaxation rate expressions
-    _, gamma = spin(sys['isotopes'][0])
+    _, gamma, _ = spin(sys['isotopes'][0])
     r1, r2, _, _ = rlx_nqi(s_qnum, 14.1 * gamma, 1.18e6, 0.53, 1e-9)
 
     # States of interest

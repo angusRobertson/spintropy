@@ -56,6 +56,9 @@ def gaussian_import_example():
     inter['rlx_keep'] = 'secular'
     inter['tau_c'] = [5e-10]
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

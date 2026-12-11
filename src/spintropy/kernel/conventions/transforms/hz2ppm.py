@@ -51,7 +51,7 @@ def hz2ppm(hz: float | np.ndarray, B0: float | np.ndarray, nucleus: str) -> floa
     _grumble(hz, B0, nucleus)
 
     # Get the magnetogyric ratio
-    _, gamma = spin(nucleus)
+    _, gamma, _ = spin(nucleus)
 
     # Calculate chemical shift in ppm
     ppm = 1e6 * (2 * np.pi * hz) / (B0 * gamma)

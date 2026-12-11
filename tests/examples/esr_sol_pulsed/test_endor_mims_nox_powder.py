@@ -137,7 +137,7 @@ class TestTheWindowStillHoldsTheSpectrum:
         assert float(python_parameters['zerofill']) >= float(python_parameters['npoints'])
 
     def test_every_endor_line_fits_inside_the_nyquist_window(self, python_parameters):
-        _, gamma_14n = spin('14N')
+        _, gamma_14n, _ = spin('14N')
         nu_n = abs(gamma_14n) * _MAGNET_TESLA / (2 * np.pi)
         hyperfine = _python_hyperfine(_DOT_PY)
         bound = nu_n + np.linalg.norm(hyperfine, 2) / 2
@@ -146,7 +146,7 @@ class TestTheWindowStillHoldsTheSpectrum:
 
     def test_the_window_is_no_longer_mostly_empty(self, python_parameters):
         # A wider sweep buys headroom that nothing in this spin system uses
-        _, gamma_14n = spin('14N')
+        _, gamma_14n, _ = spin('14N')
         nu_n = abs(gamma_14n) * _MAGNET_TESLA / (2 * np.pi)
         bound = nu_n + np.linalg.norm(_python_hyperfine(_DOT_PY), 2) / 2
         assert (float(python_parameters['sweep']) / 2) / bound < 4.0

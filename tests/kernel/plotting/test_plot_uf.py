@@ -64,7 +64,7 @@ def _parameters(deltat, npoints, nloops):
 def _spectrum(parameters):
     # Rows as plot_uf's own safety check demands them, one column per loop
     Ta = parameters['deltat'] * parameters['npoints']
-    _, gamma = spin(parameters['spins'][0])
+    _, gamma, _ = spin(parameters['spins'][0])
     rows = round(parameters['dims'] * gamma * parameters['Ga'] * Ta / (2 * np.pi))
     r, c = np.meshgrid(np.linspace(0, 1, rows), np.linspace(0, 1, parameters['nloops']), indexing='ij')
     return np.sin(np.pi * r) * np.cos(2 * np.pi * c) + 0.3 * r

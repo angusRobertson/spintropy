@@ -85,7 +85,7 @@ def rlx_csa(
     _grumble(B0, isotope, Z, tau_c)
 
     # Get the carrier frequency
-    _multipl, gamma = spin(isotope)
+    _multipl, gamma, _ = spin(isotope)
     omega = B0 * (1 + np.trace(1e-6 * Z) / 3) * gamma
 
     # Get Blicharski's invariants

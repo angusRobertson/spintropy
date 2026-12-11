@@ -35,6 +35,8 @@ def noesyhsqc_ubiquitin_prot():
 
     # Protein data import
     options = {'pdb_mol': 1, 'select': 'all', 'noshift': 'delete'}
+    # DIV: 62585bb130830236e91534
+    options['csa_file'] = demodata_path('csa', '1D3Z.csa')
     sys, inter, _ = protein(demodata_path('pdb', '1D3Z.pdb'), demodata_path('bmrb', '1D3Z.bmrb'), options)
 
     # Magnet field
@@ -58,7 +60,7 @@ def noesyhsqc_ubiquitin_prot():
     bas['prox_level'] = 3
 
     # Algorithmic options
-    sys['enable'] = ['prop_cache', 'greedy']
+    sys['enable'] = ['zte', 'prop_cache', 'greedy']
     sys['disable'] = ['asyredf']
 
     # Create the spin system structure

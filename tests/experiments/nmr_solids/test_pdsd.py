@@ -112,7 +112,7 @@ def test_the_t2_origin_interferogram_is_imaginary_and_modulated_by_the_offset(of
 
     fid = pdsd(spin_system, _parameters(), H, R, K)
 
-    _, gamma = spin('13C')
+    _, gamma, _ = spin('13C')
     omega = abs(gamma) * MAGNET * 10.0e-6
     t1 = np.arange(NPOINTS[0]) / SWEEP
     coil_ly = _overlap(state(spin_system, 'L+', '13C', 'cheap'), state(spin_system, 'Ly', '13C', 'cheap'))

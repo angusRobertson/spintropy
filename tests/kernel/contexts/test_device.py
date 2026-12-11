@@ -121,7 +121,7 @@ def jaynes_cummings():
 
     magnet = 0.33
 
-    # spin() returns (multiplicity, gamma)
+    # spin() returns (multiplicity, gamma, data)
     e_frq = -magnet * spin('E')[1] / (2 * np.pi)
     spin_system = create(
         {'magnet': magnet, 'isotopes': ['E', 'C5'], 'output': 'hush'},

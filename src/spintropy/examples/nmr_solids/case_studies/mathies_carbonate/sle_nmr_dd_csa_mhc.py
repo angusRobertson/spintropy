@@ -63,8 +63,10 @@ def sle_nmr_dd_csa_mhc():
     # Basis set
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
 
-    # This needs a GPU
-    # sys['enable'] = ['gpu']
+    # Enable zero track elimination, with optional GPU arithmetic
+    sys['enable'] = ['zte']
+
+    # sys['enable'] = ['zte', 'gpu']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

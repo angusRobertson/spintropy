@@ -50,7 +50,7 @@ def wise_mas_gly():
     sys['tols'] = {'inter_cutoff': 200}
 
     # Use GPU arithmetic ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

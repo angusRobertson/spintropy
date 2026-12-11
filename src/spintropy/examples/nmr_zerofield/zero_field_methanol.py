@@ -61,6 +61,9 @@ def zero_field_methanol():
     parameters['flip_angle'] = np.pi / 2
     parameters['detection'] = 'uniaxial'
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

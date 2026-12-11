@@ -19,16 +19,15 @@ in the body, as in isotopomer_fid_1d.
 
 Syntax:
 
-    spectrum_n = isotopomer_fid_1d_jgate(n, subsystems, bas, parameters,
+    spectrum_n = isotopomer_fid_1d_jgate(isotopomer, bas, parameters,
                                          spin_system, sequence, window)
 
 Parameters:
 
-    n           - index of the isotopomer in
-                  the subsystems list
-
-    subsystems  - isotopomer list returned
-                  by dilute()
+    isotopomer  - one isotopomer's spin system,
+                  an element of the list that
+                  dilute() returns; it is left
+                  as it was
 
     bas         - basis specification
 
@@ -65,17 +64,15 @@ from spintropy import get_coupling
 from spintropy.examples.nmr_liquids.isotopomer_fid_1d import isotopomer_fid_1d
 
 
-def isotopomer_fid_1d_jgate(n, subsystems, bas, parameters, spin_system, sequence, window):
+def isotopomer_fid_1d_jgate(isotopomer, bas, parameters, spin_system, sequence, window):
     """
     One isotopomer's contribution to a 1D spectrum, gated on its J-coupling.
 
     Parameters
     ----------
-    n : int
-        Index of the isotopomer in ``subsystems``.
-
-    subsystems : list
-        Isotopomer list returned by ``dilute()``.
+    isotopomer : dict
+        One isotopomer's spin system, an element of the list that
+        ``dilute()`` returns. It is left as it was.
 
     bas : dict
         Basis specification.
@@ -103,13 +100,13 @@ def isotopomer_fid_1d_jgate(n, subsystems, bas, parameters, spin_system, sequenc
 
     # Check the J-coupling between the two carbons
     # KEEP: 67c1d32369aa92ee0cb38c
-    c_idx = [i for i, iso in enumerate(subsystems[n]['comp']['isotopes']) if iso == '13C']
-    J = np.trace(get_coupling(subsystems[n], c_idx[0], c_idx[1])) / 3
+    c_idx = [spin_idx for spin_idx, isotope in enumerate(isotopomer['comp']['isotopes']) if isotope == '13C']
+    J = np.trace(get_coupling(isotopomer, c_idx[0], c_idx[1])) / 3
 
     # For couplings stronger than 1 Hz
     # KEEP: d305e855dd65bd5867d4a6
     if abs(J) > 2 * np.pi * 1.0:
-        return isotopomer_fid_1d(n, subsystems, bas, parameters, spin_system, sequence, window)
+        return isotopomer_fid_1d(isotopomer, bas, parameters, spin_system, sequence, window)
 
     # A rejected isotopomer adds nothing to the accumulator
     # KEEP: 7aec37d5db3ae8028761ac

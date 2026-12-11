@@ -24,6 +24,8 @@ Python implementation author(s):
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 import scipy.linalg as sla
@@ -342,12 +344,13 @@ def local_test_reduce():
     projectors = reduce(spin_system, L, rho)
 
     # Check that every returned projector has orthonormal columns
+    # DIV: 9d380456a4250bd82516d8
     for n in range(len(projectors)):
         P = projectors[n]
         test_close(
             'reduce projector orthogonality ' + num2str(n + 1),
-            P.conj().T @ P,
-            sps.eye(P.shape[1], format='csc'),
+            local_mtimes(local_ctranspose(P), P),
+            sps.eye(local_size(P, 2), format='csc'),
             1e-14,
             1e-14,
             'reduce() projectors must be column-orthonormal',
@@ -357,7 +360,7 @@ def local_test_reduce():
     rho_rec = sps.csc_matrix((rho.shape[0], 1))
     for n in range(len(projectors)):
         P = projectors[n]
-        rho_rec = rho_rec + P @ (P.conj().T @ rho)
+        rho_rec = rho_rec + local_mtimes(P, local_mtimes(local_ctranspose(P), rho))
     test_close(
         'reduce state preservation',
         rho_rec,
@@ -375,6 +378,54 @@ def local_test_reduce():
         len(projectors) == 1 and np.isscalar(projectors[0]) and projectors[0] == 1,
         'reduce() must return the scalar identity when trajectory-level reduction is disabled',
     )
+
+
+def local_is_scalar(value: object) -> bool:
+    """True for a bare number, which MATLAB holds as a 1x1 matrix."""
+
+    # A sparse matrix is never a bare number, whatever its size
+    return not sps.issparse(value) and np.ndim(value) == 0
+
+
+def local_mtimes(first: Any, second: Any) -> Any:
+    """MATLAB's * for the operands reduce() returns and the test forms.
+
+    A bare-number operand scales the other, as MATLAB's 1x1 matrix does, and
+    the product of two bare numbers is a 1x1 matrix; two matrices multiply.
+    """
+
+    # Two bare numbers make a 1x1 matrix
+    if local_is_scalar(first) and local_is_scalar(second):
+        return np.array([[first * second]])
+
+    # A bare number scales a matrix
+    if local_is_scalar(first) or local_is_scalar(second):
+        return first * second
+
+    # Two matrices multiply
+    return first @ second
+
+
+def local_ctranspose(value: Any) -> Any:
+    """MATLAB's ': the conjugate of a bare number, the conjugate transpose of a matrix."""
+
+    # A bare number has no transpose
+    if local_is_scalar(value):
+        return np.conj(value)
+
+    # A matrix is transposed and conjugated
+    return value.conj().T
+
+
+def local_size(value: Any, dim: int) -> int:
+    """MATLAB's size(value,dim) for dim 1 or 2: 1 for a bare number."""
+
+    # A bare number is 1x1
+    if local_is_scalar(value):
+        return 1
+
+    # A matrix has its own extents
+    return int(value.shape[dim - 1])
 
 
 def local_liouville_system():

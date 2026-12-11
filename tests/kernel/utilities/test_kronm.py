@@ -558,8 +558,8 @@ def test_a_sparse_x_is_densified_and_left_alone():
     'q, x, message',
     [
         (np.eye(2), np.ones(2), 'Q must be a cell array.'),
-        ([np.eye(2), 'not a matrix'], np.ones(4), 'Q must be a cell array of matrices.'),
-        ([np.ones(2)], np.ones(2), 'Q must be a cell array of matrices.'),
+        ([np.eye(2), 'not a matrix'], np.ones(4), 'Q must be a cell array of matrices or implicit factors.'),
+        ([np.ones(2)], np.ones(2), 'Q must be a cell array of matrices or implicit factors.'),
         ([np.eye(2)], [1.0, 2.0], 'x must be numeric.'),
     ],
 )
@@ -567,3 +567,184 @@ def test_grumble_refuses_bad_input(q, x, message):
     """kronm refuses a q that is not a list of matrices and an x that is not numeric."""
     with pytest.raises(ValueError, match=message):
         kronm(q, x)
+
+
+# --------------------------------------------------------------------------
+# Implicit factors
+# --------------------------------------------------------------------------
+
+IMPLICIT_A = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+IMPLICIT_W = np.array([[1, 2j], [3, -1], [0.5, 4]])
+IMPLICIT_B = np.array([[1.0, 2.0], [3.0, 4.0]])
+IMPLICIT_S = sps.csc_matrix(np.array([[0.0, 1.0, 0.0], [2.0, 0.0, 0.0], [0.0, 0.0, 3.0]]))
+
+
+def _implicit_factor(matrix: np.ndarray) -> dict:
+    """An implicit factor description that applies a matrix to the columns of a block."""
+    return {'action': lambda x: matrix @ x, 'dims': list(matrix.shape)}
+
+
+def _implicit_lists() -> list:
+    """Factor lists with an implicit factor in every position, each beside the dense matrices it stands for."""
+    a, w = _implicit_factor(IMPLICIT_A), _implicit_factor(IMPLICIT_W)
+    return [
+        ('first of two', [a, IMPLICIT_B], [IMPLICIT_A, IMPLICIT_B]),
+        ('last of two', [IMPLICIT_B, a], [IMPLICIT_B, IMPLICIT_A]),
+        ('middle of three', [IMPLICIT_B, a, IMPLICIT_S], [IMPLICIT_B, IMPLICIT_A, IMPLICIT_S.toarray()]),
+        ('before an opium', [a, Opium(2, 3)], [IMPLICIT_A, 3 * np.eye(2)]),
+        ('after an opium', [Opium(2, 3), a], [3 * np.eye(2), IMPLICIT_A]),
+        ('two implicit', [a, w], [IMPLICIT_A, IMPLICIT_W]),
+        ('both ends', [w, IMPLICIT_S, a], [IMPLICIT_W, IMPLICIT_S.toarray(), IMPLICIT_A]),
+        ('alone', [a], [IMPLICIT_A]),
+        (
+            'four factors',
+            [IMPLICIT_S, w, Opium(2, 1j), IMPLICIT_B],
+            [IMPLICIT_S.toarray(), IMPLICIT_W, 1j * np.eye(2), IMPLICIT_B],
+        ),
+    ]
+
+
+def _complex_block(nrows: int) -> np.ndarray:
+    """Two complex columns, numbered column by column."""
+    counter = np.arange(1, 2 * nrows + 1)
+    return counter.reshape(nrows, 2, order='F') + 1j * np.cos(counter).reshape(nrows, 2, order='F')
+
+
+@pytest.mark.parametrize('label, factors, dense', _implicit_lists(), ids=[case[0] for case in _implicit_lists()])
+@pytest.mark.parametrize('x_kind', ['columns_f', 'columns_c', 'one_column', '1d', 'sparse'])
+def test_an_implicit_factor_in_any_position_gives_the_kronecker_product(label, factors, dense, x_kind):
+    """The action is applied along its own axis: the result is the opened Kronecker product times x."""
+    opened = functools.reduce(np.kron, dense)
+    block = _complex_block(opened.shape[1])
+    if x_kind == 'columns_c':
+        x = np.ascontiguousarray(block)
+    elif x_kind == 'columns_f':
+        x = np.asfortranarray(block)
+    elif x_kind == 'one_column':
+        x = block[:, :1].copy()
+    elif x_kind == '1d':
+        x = block[:, 0].copy()
+    else:
+        x = sps.csc_matrix(block)
+    before = _snapshot(x)
+
+    result = kronm(factors, x)
+
+    reference = opened @ (x.toarray() if sps.issparse(x) else x)
+    assert result.shape == reference.shape
+    np.testing.assert_allclose(result, reference, rtol=1e-14, atol=0)
+    assert _snapshot(x) == before
+    assert not _shares_memory(result, x)
+
+
+def test_the_stored_dimensions_place_the_action_and_not_the_callable():
+    """The same callable with other dimensions is applied along an axis of another length: here it cannot be."""
+    factors = [{'action': lambda x: IMPLICIT_A @ x, 'dims': [2, 3]}, IMPLICIT_B]
+    assert kronm(factors, np.ones((6, 1))).shape == (4, 1)
+
+    factors[0]['dims'] = [3, 2]
+    with pytest.raises(ValueError):
+        kronm(factors, np.ones((4, 1)))
+
+
+def test_the_action_is_given_a_matrix_whose_columns_it_acts_on():
+    """One call, with a two-dimensional block: the factor's column count for rows, every other index for columns."""
+    shapes = []
+
+    def action(x):
+        shapes.append(x.shape)
+        return IMPLICIT_A @ x
+
+    kronm([IMPLICIT_B, {'action': action, 'dims': [2, 3]}, IMPLICIT_S], np.ones((18, 2)))
+
+    assert shapes == [(3, 12)]
+
+
+def test_the_action_cannot_write_into_its_operand():
+    """MATLAB hands a function handle a value; here the operand is read-only, so an action that scales it in
+    place fails where it stands and the caller's x keeps its numbers."""
+
+    def in_place(x):
+        x *= 2
+        return x
+
+    x = np.ones((2, 1))
+
+    with pytest.raises(ValueError, match='read-only'):
+        kronm([{'action': in_place, 'dims': [2, 2]}], x)
+    assert np.array_equal(x, np.ones((2, 1)))
+
+
+@pytest.mark.parametrize(
+    'x', [np.ones((2, 1)), np.ones(2), np.asfortranarray(np.ones((2, 3)))], ids=['column', 'flat', 'block']
+)
+def test_an_action_that_returns_its_operand_does_not_return_the_callers_array(x):
+    """An identity action hands back what it was given; the product is a new array all the same."""
+    result = kronm([{'action': lambda block: block, 'dims': [2, 2]}], x)
+
+    assert np.array_equal(result, x)
+    assert not np.shares_memory(result, x)
+    result[...] = 7
+    assert np.all(x == 1)
+
+
+def test_a_list_with_an_implicit_factor_takes_the_permutation_algorithm(monkeypatch):
+    """The algorithm kept beside kronm is the reference's own, and an implicit factor goes through it."""
+    calls = []
+    original = kronm_module._kronm_by_permutation
+
+    def recording(q, x):
+        calls.append(len(q))
+        return original(q, x)
+
+    monkeypatch.setattr(kronm_module, '_kronm_by_permutation', recording)
+
+    kronm([_implicit_factor(IMPLICIT_A), IMPLICIT_B, IMPLICIT_S], np.ones((18, 1)))
+    assert calls == [3]
+
+    kronm([IMPLICIT_A, IMPLICIT_B, IMPLICIT_S], np.ones((18, 2)))
+    assert calls == [3]
+
+
+def test_an_action_may_return_a_sparse_matrix():
+    """The `.m` applies `full` to every product."""
+    result = kronm([{'action': lambda x: IMPLICIT_S @ sps.csc_matrix(x), 'dims': [3, 3]}], np.ones((3, 2)))
+
+    assert isinstance(result, np.ndarray)
+    assert np.array_equal(result, IMPLICIT_S.toarray() @ np.ones((3, 2)))
+
+
+DIMS_REFUSAL = 'implicit factor dims must be a row of two positive integers.'
+ACTION_REFUSAL = 'implicit factors need a function handle action.'
+MALFORMED_FACTORS = {
+    'scalar dims': ({'action': lambda x: x, 'dims': 2}, DIMS_REFUSAL),
+    'column dims': ({'action': lambda x: x, 'dims': np.array([[2], [2]])}, DIMS_REFUSAL),
+    'fraction': ({'action': lambda x: x, 'dims': [2, 2.5]}, DIMS_REFUSAL),
+    'zero': ({'action': lambda x: x, 'dims': [0, 2]}, DIMS_REFUSAL),
+    'infinite': ({'action': lambda x: x, 'dims': [2, np.inf]}, DIMS_REFUSAL),
+    'logical': ({'action': lambda x: x, 'dims': [True, True]}, DIMS_REFUSAL),
+    'no dims': ({'action': lambda x: x}, DIMS_REFUSAL),
+    'no action': ({'dims': [2, 2]}, ACTION_REFUSAL),
+    'bad action': ({'dims': [2, 2], 'action': 'bad'}, ACTION_REFUSAL),
+    'bare callable': (lambda x: x, 'Q must be a cell array of matrices or implicit factors.'),
+    'logical matrix': (np.ones((2, 2), dtype=bool), 'Q must be a cell array of matrices or implicit factors.'),
+    'logical sparse': (sps.eye(2, dtype=bool, format='csc'), 'Q must be a cell array of matrices or implicit factors.'),
+    'text matrix': (np.array([['a', 'b'], ['c', 'd']]), 'Q must be a cell array of matrices or implicit factors.'),
+}
+
+
+@pytest.mark.parametrize('factor, message', MALFORMED_FACTORS.values(), ids=MALFORMED_FACTORS.keys())
+def test_a_malformed_implicit_factor_is_refused(factor, message):
+    """MATLAB R2025b refused the first four, the two action cases, the bare function handle and a logical matrix with
+    these messages."""
+    with pytest.raises(ValueError) as caught:
+        kronm([factor], np.ones((2, 1)))
+    assert str(caught.value) == message
+
+
+@pytest.mark.parametrize('dims', [[2, 3], (2, 3), np.array([2, 3]), np.array([[2.0, 3.0]])], ids=repr)
+def test_a_row_of_two_whole_numbers_is_accepted_in_any_spelling(dims):
+    """A list, a tuple, a flat array or a one-row matrix."""
+    result = kronm([{'action': lambda x: IMPLICIT_A @ x, 'dims': dims}], np.ones((3, 1)))
+
+    np.testing.assert_allclose(result, IMPLICIT_A @ np.ones((3, 1)), rtol=1e-14, atol=0)

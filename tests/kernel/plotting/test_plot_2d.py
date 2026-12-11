@@ -483,7 +483,15 @@ def test_a_contour_stays_out_of_every_cell_that_touches_a_nan(spin_system, param
         y_low, y_high = sorted((axis_f1[row - 1], axis_f1[row + 1]))
         segments = [segment for level in _contour_sets(ax)[0].allsegs for segment in level if len(segment)]
         points = np.vstack(segments)
-        inside = (x_low < points[:, 0]) & (points[:, 0] < x_high) & (y_low < points[:, 1]) & (points[:, 1] < y_high)
+
+        # A vertex on a cell edge is interpolated, so it can sit one rounding error off the axis value
+        margin = 1e-9 * min(abs(axis_f2[1] - axis_f2[0]), abs(axis_f1[1] - axis_f1[0]))
+        inside = (
+            (x_low + margin < points[:, 0])
+            & (points[:, 0] < x_high - margin)
+            & (y_low + margin < points[:, 1])
+            & (points[:, 1] < y_high - margin)
+        )
         assert points.shape[0] > 0
         assert not inside.any()
     finally:

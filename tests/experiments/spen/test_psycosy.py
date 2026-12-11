@@ -286,7 +286,7 @@ def test_an_operand_that_is_not_a_numeric_matrix_is_refused(slot, operand):
 
 
 def test_a_polyadic_run_gives_the_fid_of_the_default_run_and_of_matlab(spin_system, polyadic_spin_system):
-    """MATLAB R2025b, psycosy.m, polyadic and not: sum of moduli 0.360395751590081, f(1,1) 0.0240263834393387."""
+    """MATLAB R2025b, psycosy.m, polyadic and not: sum of moduli 0.3603957383806874, f(1,1) 0.02402638255871252."""
     default_fid = imaging(spin_system, psycosy, _imaging_parameters(spin_system))
     polyadic_fid = imaging(polyadic_spin_system, psycosy, _imaging_parameters(polyadic_spin_system))
 
@@ -294,8 +294,8 @@ def test_a_polyadic_run_gives_the_fid_of_the_default_run_and_of_matlab(spin_syst
     scale = np.abs(default_fid).max()
     assert np.isfinite(scale) and scale > 0
     np.testing.assert_allclose(polyadic_fid, default_fid, rtol=0, atol=1e-10 * scale)
-    np.testing.assert_allclose(np.abs(polyadic_fid).sum(), 0.360395751590081, rtol=1e-9)
-    np.testing.assert_allclose(np.abs(polyadic_fid[0, 0]), 0.0240263834393387, rtol=1e-9)
+    np.testing.assert_allclose(np.abs(polyadic_fid).sum(), 0.3603957383806874, rtol=1e-9)
+    np.testing.assert_allclose(np.abs(polyadic_fid[0, 0]), 0.02402638255871252, rtol=1e-9)
 
 
 # ---------------------------------------------------------------------------

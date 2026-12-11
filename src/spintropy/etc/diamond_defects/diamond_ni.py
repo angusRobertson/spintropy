@@ -115,7 +115,7 @@ def diamond_ni(parameters: dict) -> tuple[dict, dict]:
         n_13c = int(np.asarray(parameters['n_13c']).item())
 
     # Set field-unit conversion constants
-    _, gamma_electron = spin('E')
+    _, gamma_electron, _ = spin('E')
     hz_per_mt = abs(gamma_electron) / (2 * np.pi) * 1e-3
     hz_per_t = abs(gamma_electron) / (2 * np.pi)
 

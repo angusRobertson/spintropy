@@ -69,7 +69,8 @@ def snmr_strychnine():
     inter['rlx_keep'] = 'kite'
     inter['tau_c'] = [200e-12]
 
-    # Use GPU arithmetic
+    # Optional GPU arithmetic
+
     # DIV: 8b2971ad7295c23918e971
     sys['enable'] = ['gpu']
 

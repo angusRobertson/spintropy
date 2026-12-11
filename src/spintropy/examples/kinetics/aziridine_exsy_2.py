@@ -308,7 +308,7 @@ def aziridine_exsy_2():
 
     # Disable Krylov algorithm
     sys['disable'] = ['krylov']
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Proximity cut-off
     sys['tols'] = {'prox_cutoff': 10.0}

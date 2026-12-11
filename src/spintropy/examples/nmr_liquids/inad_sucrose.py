@@ -56,7 +56,7 @@ def inad_sucrose():
     sys['magnet'] = 11.7
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -89,10 +89,11 @@ def inad_sucrose():
     spectrum = np.zeros(parameters['zerofill'], dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: c14af0b07899de753d2619
     spectrum = parfor(
         isotopomer_fid_1d_jgate,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, inadequate, [['exp', 6]]),
+        subsystems,
+        (bas, parameters, spin_system, inadequate, [['exp', 6]]),
         reduction=operator.add,
         initial=spectrum,
     )

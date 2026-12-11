@@ -10,10 +10,14 @@ that the inflated operators are, entry for entry, the Kronecker products the
 header describes.
 
 In one dimension the polyadic has a single core, and multiplying it by `-1j`
-simplifies it back into that core, so the one-dimensional operator is a plain
-matrix whether or not 'polyadic' is enabled, and inflation leaves a plain
-matrix as it is: sparse for finite differences, full for Fourier
-differentiation. MATLAB R2025b returns the same classes for both arms.
+simplifies it back into that core, so a one-dimensional finite-difference
+operator is a plain sparse matrix whether or not 'polyadic' is enabled, and
+inflation leaves a plain matrix as it is. A one-dimensional Fourier operator
+is the full matrix with 'polyadic' off.
+
+With 'polyadic' on, a Fourier derivative is never a matrix: it is applied by
+FFT, in one, two and three dimensions, and the operator can act and cannot be
+inflated. The finite-difference polyadics keep their numeric cores.
 
 The order is checked against an identity that does not depend on the port:
 Fourier differentiation is exact for a band-limited periodic function, so
@@ -32,6 +36,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sps
 
+import spintropy.kernel.utilities.hydrodynamics as hydrodynamics_module
 from spintropy import Opium, Polyadic, fdmat, fourdif, hydrodynamics
 from spintropy.kernel.overloads.polyadic.inflate import inflate
 
@@ -71,7 +76,7 @@ def _fd_derivative(npts, stencil, extent):
 def _fourier_derivative(npts, extent):
     """The one-axis Fourier derivative, as dense numpy."""
 
-    _, derivative = fourdif(npts, 1)
+    _, derivative = fourdif(SPARSE_SYSTEM, npts, 1)
     return (2 * np.pi / extent) * np.asarray(derivative)
 
 
@@ -79,7 +84,11 @@ def _dense(operator):
     """The dense matrix of a Polyadic, a sparse matrix or a full matrix."""
 
     if isinstance(operator, Polyadic):
-        return inflate(operator).toarray()
+        try:
+            return inflate(operator).toarray()
+        except ValueError:
+            # An action-only polyadic is opened by acting on the unit vectors
+            return operator @ np.eye(operator.shape[1])
     if sps.issparse(operator):
         return operator.toarray()
     return np.asarray(operator)
@@ -132,18 +141,22 @@ def test_the_three_dimensional_polyadics_hold_opium_identities_in_header_order()
     assert z_cores[1].dim == ny * nx
 
 
-@pytest.mark.parametrize('system', SYSTEMS)
 @pytest.mark.parametrize(
-    'deriv, storage_check',
-    [(('period', 3), sps.issparse), (('fourier',), lambda matrix: isinstance(matrix, np.ndarray))],
-    ids=['period-sparse', 'fourier-full'],
+    'system, deriv, storage_check',
+    [
+        pytest.param(POLYADIC_SYSTEM, ('period', 3), sps.issparse, id='period-sparse-polyadic'),
+        pytest.param(SPARSE_SYSTEM, ('period', 3), sps.issparse, id='period-sparse-sparse'),
+        pytest.param(
+            SPARSE_SYSTEM, ('fourier',), lambda matrix: isinstance(matrix, np.ndarray), id='fourier-full-sparse'
+        ),
+    ],
 )
 def test_a_one_dimensional_operator_is_the_derivative_matrix_in_either_arm(system, deriv, storage_check):
     """A 1-D sample gets -1j times the derivative matrix itself, in the storage of that matrix.
 
     The single-core polyadic simplifies into its core, and inflation leaves a
-    plain matrix unchanged, so a finite-difference operator is sparse and a
-    Fourier one is full whether or not 'polyadic' is enabled.
+    plain matrix unchanged, so a finite-difference operator is sparse whether
+    or not 'polyadic' is enabled, and a Fourier one is full when it is not.
     """
 
     Fx, Fy, Fz = hydrodynamics(system, _parameters(0.5, 12, deriv))
@@ -165,15 +178,102 @@ def test_an_absent_enable_list_reads_as_polyadic_disabled():
     assert Fz is None
 
 
-@pytest.mark.parametrize('deriv', [('period', 5), ('fourier',)], ids=['period', 'fourier'])
-def test_the_inflated_polyadic_is_the_sparse_operator(deriv):
-    """Inflating the polyadic answer gives exactly the answer of the sparse arm."""
+@pytest.mark.parametrize('stencil', [3, 5])
+def test_the_inflated_finite_difference_polyadic_is_the_sparse_operator(stencil):
+    """Finite differences keep numeric cores: inflating the polyadic gives exactly the answer of the sparse arm."""
 
+    deriv = ('period', stencil)
     poly_ops = hydrodynamics(POLYADIC_SYSTEM, _parameters(DIMS_3D, NPTS_3D, deriv))
     sparse_ops = hydrodynamics(SPARSE_SYSTEM, _parameters(DIMS_3D, NPTS_3D, deriv))
     for poly_op, sparse_op in zip(poly_ops, sparse_ops):
         difference = inflate(poly_op).toarray() - sparse_op.toarray()
         assert np.max(np.abs(difference)) == 0.0
+
+
+# ------------------------------------------ the action-only Fourier operators --
+
+FOURIER_GRIDS = [
+    pytest.param(1.0, 11, id='1d-odd'),
+    pytest.param(0.5, 12, id='1d-even'),
+    pytest.param([1.0, 2.0], [10, 11], id='2d'),
+    pytest.param([1.0, 2.0, 3.0], [10, 11, 12], id='3d'),
+]
+
+
+def _complex_states(nvoxels):
+    """Two complex columns with no symmetry."""
+
+    ramp = np.arange(1, 2 * nvoxels + 1)
+    return (np.sin(ramp) + 1j * np.cos(ramp)).reshape(nvoxels, 2, order='F')
+
+
+@pytest.mark.parametrize('dims, npts', FOURIER_GRIDS)
+def test_a_fourier_polyadic_acts_and_cannot_be_inflated(dims, npts):
+    """With 'polyadic' enabled a Fourier operator is a Polyadic in every dimension, with no matrix behind it."""
+
+    operators = hydrodynamics(POLYADIC_SYSTEM, _parameters(dims, npts, ('fourier',)))
+    ndim = np.size(npts)
+    for axis in range(3):
+        if axis < ndim:
+            assert isinstance(operators[axis], Polyadic)
+            with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+                inflate(operators[axis])
+        else:
+            assert operators[axis] is None
+
+
+@pytest.mark.parametrize('dims, npts', FOURIER_GRIDS)
+def test_a_fourier_polyadic_acts_as_the_explicit_operator(dims, npts):
+    """Action, adjoint action and the derivative of a constant, against the matrices of the sparse arm."""
+
+    implicit_ops = hydrodynamics(POLYADIC_SYSTEM, _parameters(dims, npts, ('fourier',)))
+    explicit_ops = hydrodynamics(SPARSE_SYSTEM, _parameters(dims, npts, ('fourier',)))
+    nvoxels = int(np.prod(npts))
+    states = _complex_states(nvoxels)
+    for axis in range(np.size(npts)):
+        explicit = _dense(explicit_ops[axis])
+        tolerance = 1e-12 * np.abs(explicit).max() * np.abs(states).max()
+        np.testing.assert_allclose(implicit_ops[axis] @ states, explicit @ states, rtol=0, atol=tolerance)
+        np.testing.assert_allclose(
+            implicit_ops[axis].conj().T @ states, explicit.conj().T @ states, rtol=0, atol=tolerance
+        )
+        np.testing.assert_allclose(implicit_ops[axis] @ np.ones((nvoxels, 1)), 0.0, rtol=0, atol=tolerance)
+
+
+@pytest.mark.parametrize('system', SYSTEMS)
+def test_the_fourier_derivative_is_asked_of_the_callers_spin_system(system, monkeypatch):
+    """fourdif is handed the spin system itself, so its 'polyadic' switch is the caller's."""
+
+    received = []
+    real_fourdif = hydrodynamics_module.fourdif
+
+    def recording_fourdif(spin_system, *args, **kwargs):
+        received.append(spin_system)
+        return real_fourdif(spin_system, *args, **kwargs)
+
+    monkeypatch.setattr(hydrodynamics_module, 'fourdif', recording_fourdif)
+    hydrodynamics(system, _parameters(DIMS_3D, NPTS_3D, ('fourier',)))
+
+    assert len(received) == 3
+    assert all(spin_system is system for spin_system in received)
+
+
+def test_finite_differences_never_ask_for_a_fourier_derivative(monkeypatch):
+    """The 'period' arm builds its cores from fdmat alone, with 'polyadic' on or off."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError('finite differences must not call fourdif')
+
+    monkeypatch.setattr(hydrodynamics_module, 'fourdif', refuse)
+    for system in (POLYADIC_SYSTEM, SPARSE_SYSTEM):
+        hydrodynamics(system, _parameters(DIMS_3D, NPTS_3D, ('period', 3)))
+
+
+def test_fourier_differentiation_needs_the_option_list():
+    """The Fourier arm hands the spin system to fourdif, which refuses one with no 'enable' list."""
+
+    with pytest.raises(ValueError, match='spin_system.sys.enable must be a list of option names'):
+        hydrodynamics({'sys': {'output': 'hush'}}, _parameters([0.4, 0.6], [12, 10], ('fourier',)))
 
 
 # --------------------------------------- the Kronecker products themselves --

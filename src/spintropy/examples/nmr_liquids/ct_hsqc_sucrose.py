@@ -55,7 +55,7 @@ def ct_hsqc_sucrose():
     sys['magnet'] = 5.9
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -86,10 +86,11 @@ def ct_hsqc_sucrose():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 7d49ac7f79f58f06e21834
     spectrum = parfor(
         isotopomer_states_pos_conj_neg,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, ct_hsqc, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, ct_hsqc, [['sqcos'], ['sqcos']]),
         reduction=operator.add,
         initial=spectrum,
     )

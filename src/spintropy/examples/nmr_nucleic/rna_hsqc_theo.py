@@ -46,7 +46,7 @@ def rna_hsqc_theo():
     # Tolerances
     sys['tols'] = {'inter_cutoff': 5.0, 'prox_cutoff': 5.0}
     sys['disable'] = ['krylov', 'colorbar']
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Basis set
     bas = {}

@@ -33,7 +33,19 @@ from spintropy.tests.lib.test_close import test_close
 from spintropy.tests.lib.test_spin_system import test_spin_system
 from spintropy.tests.lib.test_true import test_true
 
-pytestmark = pytest.mark.physics
+pytestmark = [
+    pytest.mark.physics,
+    # KEEP: 49d5c04f56850019015cda
+    pytest.mark.xfail(
+        strict=True,
+        raises=np.linalg.LinAlgError,
+        reason=(
+            "upstream defect: with zero-track elimination off, the unit state makes slowpass's solve singular "
+            'at zero frequency; MATLAB returns NaN there and fails the amplitude check, and the port raises '
+            'numpy.linalg.LinAlgError at the same solve; KEEP 49d5c04f56850019015cda'
+        ),
+    ),
+]
 
 
 def test_slowpass_fft_parity():

@@ -107,3 +107,79 @@ def test_the_prefix_and_suffix_checks_are_not_symmetric():
     validate(_polyadic(suffix=[np.ones((4, 3)), np.ones((3, 5))]))
     with pytest.raises(ValueError, match='inconsistent dimensions in prefix-core product.'):
         validate(_polyadic(prefix=[np.ones((4, 3)), np.ones((3, 5))]))
+
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def test_an_implicit_core_is_a_valid_core():
+    """A callable passes the type check, beside matrices and alone."""
+    validate(Polyadic([[_implicit(), np.eye(2)]]))
+    validate(Polyadic([[_implicit()]]))
+
+
+def test_the_term_dimensions_come_from_the_stored_dimensions():
+    """A 2x3 implicit core times a 2x2 matrix is 4x6, the size of the explicit second term."""
+    polyadic = Polyadic([[_implicit(), np.eye(2)], [np.ones((2, 2)), np.ones((2, 3))]])
+
+    validate(polyadic)
+
+    polyadic.core_dims[0][0] = [3, 2]
+    with pytest.raises(ValueError, match='terms in the buffered sum have different dimensions'):
+        validate(polyadic)
+
+
+def test_an_implicit_term_of_another_size_is_refused():
+    """`polyadic({{core},{eye(2)}})`, as MATLAB refused it."""
+    with pytest.raises(ValueError, match='terms in the buffered sum have different dimensions'):
+        Polyadic([[_implicit()], [np.eye(2)]])
+
+
+def test_affixes_are_checked_against_the_stored_dimensions():
+    """A prefix must have the implicit core's row count for columns, and a suffix its column count for rows."""
+    good = Polyadic([[_implicit()]])
+    good.prefix = [np.ones((5, 2))]
+    good.suffix = [np.ones((3, 4))]
+    validate(good)
+
+    bad_prefix = Polyadic([[_implicit()]])
+    bad_prefix.prefix = [np.ones((5, 3))]
+    with pytest.raises(ValueError, match='inconsistent dimensions in prefix-core product'):
+        validate(bad_prefix)
+
+    bad_suffix = Polyadic([[_implicit()]])
+    bad_suffix.suffix = [np.ones((2, 4))]
+    with pytest.raises(ValueError, match='inconsistent dimensions in core-suffix product'):
+        validate(bad_suffix)
+
+
+def test_a_callable_is_not_a_valid_affix():
+    """Only a core may be implicit: `validate.m` still asks every prefix and suffix to be numeric."""
+    with_prefix = Polyadic([[np.eye(2)]])
+    with_prefix.prefix = [lambda x: x]
+    with pytest.raises(ValueError, match='all elements of p.prefix must be numeric'):
+        validate(with_prefix)
+
+    with_suffix = Polyadic([[np.eye(2)]])
+    with_suffix.suffix = [lambda x: x]
+    with pytest.raises(ValueError, match='all elements of p.suffix must be numeric'):
+        validate(with_suffix)
+
+
+def test_a_core_that_is_neither_numeric_nor_callable_is_refused():
+    """A string is not a core."""
+    polyadic = Polyadic([[np.eye(2)]])
+    polyadic.cores[0][0] = 'ab'
+
+    with pytest.raises(ValueError, match='p.cores structure must be'):
+        validate(polyadic)
+
+
+def test_a_numpy_scalar_core_counts_as_one_by_one():
+    """A NumPy scalar has an empty shape: it is a 1x1 core to the dimension check."""
+    validate(Polyadic([[np.float32(2.0), np.eye(2)]]))

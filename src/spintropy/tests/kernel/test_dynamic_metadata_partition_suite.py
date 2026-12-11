@@ -30,7 +30,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sps
 
-from spintropy import isworkernode, md5_hash, path_trace, poolsize, scomponents, transfermat, unihash, zte
+from spintropy import isworkernode, md5_hash, path_trace, poolsize, scomponents, tolerances, transfermat, unihash, zte
 from spintropy.tests.lib.test_close import test_close
 from spintropy.tests.lib.test_true import test_true
 
@@ -121,15 +121,39 @@ def test_dynamic_metadata_partition_suite():
         'disabled path tracing must return a unit projector placeholder',
     )
 
-    # Check zero-track elimination disabled exit without Krylov propagation
+    # Check zero-track elimination default exit without Krylov propagation
     spin_system['bas'] = {}
     spin_system['bas']['formalism'] = 'sphten-liouv'
-    spin_system['sys']['disable'] = ['zte']
+    spin_system['sys']['enable'] = []
     projector = zte(spin_system, sps.eye(3, format='csc'), np.array([[1.0], [0.0], [0.0]]))
     test_true(
-        'zte disabled projector',
+        'zte default projector',
         local_isequal(projector, 1),
-        'disabled zero-track elimination must return a unit projector placeholder',
+        'zero-track elimination must be opt-in and return a unit projector placeholder by default',
+    )
+
+    # Check explicit zero-track elimination on an invariant coordinate subspace
+    spin_system['sys']['enable'] = ['zte']
+    spin_system, _ = tolerances(spin_system, {})
+    populated = np.array([[0.0], [1.0], [0.0], [0.0]])
+    projector = zte(
+        spin_system, sps.diags(np.arange(1.0, 5.0), 0, shape=(4, 4), format='csc'), sps.csc_matrix(populated)
+    )
+    test_true(
+        'zte enabled reduction',
+        local_isequal(np.array(np.shape(projector)), np.array([4, 1]))
+        and local_isequal(projector @ projector.conj().T @ populated, populated),
+        'enabled zero-track elimination must retain the populated coordinate and remove three empty tracks',
+    )
+
+    # Check that paranoia overrides an explicit zero-track elimination request
+    spin_system['sys']['enable'] = ['zte', 'paranoia']
+    spin_system, _ = tolerances(spin_system, {})
+    projector = zte(spin_system, sps.eye(3, format='csc'), np.array([[1.0], [0.0], [0.0]]))
+    test_true(
+        'zte paranoia override',
+        local_isequal(projector, 1) and 'zte' not in spin_system['sys']['enable'],
+        'paranoid tolerances must leave zero-track elimination disabled',
     )
 
 

@@ -10,6 +10,9 @@ Outputs:
 The test runs short liquid-state NMR calculations adapted from plotting
 examples, processes the deterministic signals, and verifies the plotted
 graphics objects under invisible offscreen figures.
+Proton carriers are fixed at the original regression values,
+3772062842.904 and 1578380905.8960001 rad/s (nominally 14.1 and 5.9 T),
+independently of isotope-data revisions; all spectral targets remain fixed.
 
 Translated from test_dynamic_examples_smoke.m
 
@@ -34,7 +37,7 @@ import pytest
 from matplotlib.contour import ContourSet
 from matplotlib.figure import Figure
 
-from spintropy import acquire, ct_cosy, kfigure, liquid, plot_1d, plot_2d, scale_figure, state
+from spintropy import acquire, ct_cosy, kfigure, liquid, plot_1d, plot_2d, scale_figure, spin, state
 from spintropy.tests.lib.test_close import test_close
 from spintropy.tests.lib.test_spin_system import test_spin_system
 from spintropy.tests.lib.test_true import test_true
@@ -67,7 +70,7 @@ def local_test_acquire_1d() -> None:
 
     # Build a zero-offset one-spin Liouville-space system
     sys = {}
-    sys['magnet'] = 14.1
+    sys['magnet'] = 3772062842.904 / spin('1H')[1]
     sys['isotopes'] = ['1H']
     inter = {}
     inter['zeeman'] = {'scalar': [0]}
@@ -138,7 +141,7 @@ def local_test_ct_cosy_2d() -> None:
     # Build the two-spin system used in the CT-COSY plotting example
     sys = {}
     sys['isotopes'] = ['1H', '1H']
-    sys['magnet'] = 5.9
+    sys['magnet'] = 1578380905.8960001 / spin('1H')[1]
     inter: dict[str, Any] = {}
     inter['zeeman'] = {'scalar': [1.00, 3.00]}
     nspins = 2

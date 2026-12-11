@@ -48,6 +48,8 @@ from spintropy.kernel.overloads.polyadic.full import full as poly_full
 from spintropy.kernel.overloads.polyadic.kron import kron
 from spintropy.kernel.overloads.polyadic.prefix import prefix
 from spintropy.kernel.overloads.polyadic.suffix import suffix
+from spintropy.kernel.overloads.polyadic.mtimes import mtimes
+from spintropy.kernel.overloads.polyadic.prefix import prefix as polyadic_prefix
 
 _RNG = np.random.default_rng(561)
 
@@ -269,3 +271,99 @@ def test_what_is_not_numeric_is_still_refused(order):
     operands = (Polyadic([[A2]]), 'A') if order == 1 else ('A', Polyadic([[A2]]))
     with pytest.raises(ValueError, match='operands must be either matrices or polyadics'):
         kron(*operands)
+
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def _small():
+    """The polyadic of one implicit core, which applies the 2x3 matrix A23."""
+    return Polyadic([[_implicit()]])
+
+
+def test_a_matrix_on_the_left_of_an_implicit_polyadic_keeps_the_metadata_aligned():
+    """`kron(eye(2),small)`: MATLAB's cores are an opium and a function handle."""
+    c = kron(np.eye(2), _small())
+
+    assert isinstance(c.cores[0][0], Opium) and callable(c.cores[0][1])
+    assert c.core_dims == [[None, [2, 3]]]
+    assert c.core_adj[0][0] is None and callable(c.core_adj[0][1])
+    rhs = np.arange(1.0, 13).reshape(6, 2, order='F')
+    np.testing.assert_allclose(mtimes(c, rhs), np.kron(np.eye(2), A23) @ rhs, rtol=1e-14, atol=0)
+
+
+def test_a_matrix_on_the_right_of_an_implicit_polyadic_keeps_the_metadata_aligned():
+    """`kron(small,eye(2))`: a function handle and an opium."""
+    c = kron(_small(), np.eye(2))
+
+    assert callable(c.cores[0][0]) and isinstance(c.cores[0][1], Opium)
+    assert c.core_dims == [[[2, 3], None]]
+    assert callable(c.core_adj[0][0]) and c.core_adj[0][1] is None
+    rhs = np.arange(1.0, 13).reshape(6, 2, order='F')
+    np.testing.assert_allclose(mtimes(c, rhs), np.kron(A23, np.eye(2)) @ rhs, rtol=1e-14, atol=0)
+
+
+def test_every_term_of_the_polyadic_gets_the_new_entry():
+    """A two-term polyadic: both terms are extended, cores and metadata alike."""
+    two_terms = Polyadic([[_implicit(), A2], [A2, _implicit()]])
+
+    c = kron(two_terms, TRIANGLE)
+
+    assert c.core_dims == [[[2, 3], None, None], [None, [2, 3], None]]
+    assert [len(term) for term in c.core_adj] == [3, 3]
+    rhs = np.arange(1.0, 25).reshape(12, 2, order='F')
+    reference = np.kron(np.kron(A23, A2) + np.kron(A2, A23), TRIANGLE)
+    np.testing.assert_allclose(mtimes(c, rhs), reference @ rhs, rtol=1e-13, atol=0)
+
+
+def test_two_implicit_polyadics_nest_and_flatten():
+    """`kron(small,small)`: two function handles in one term, 4x9, in MATLAB."""
+    c = kron(_small(), _small())
+
+    assert callable(c.cores[0][0]) and callable(c.cores[0][1])
+    assert c.core_dims == [[[2, 3], [2, 3]]]
+    assert c.shape == (4, 9)
+    rhs = np.arange(1.0, 19).reshape(9, 2, order='F')
+    np.testing.assert_allclose(mtimes(c, rhs), np.kron(A23, A23) @ rhs, rtol=1e-14, atol=0)
+
+
+def test_an_implicit_polyadic_beside_a_matrix_polyadic():
+    """`kron(small,polyadic({{B,B}}))`: MATLAB's cores are a function handle and two matrices, 8x12."""
+    c = kron(_small(), Polyadic([[A2, A2]]))
+
+    assert [callable(core) for core in c.cores[0]] == [True, False, False]
+    assert c.core_dims == [[[2, 3], None, None]]
+    assert c.shape == (8, 12)
+    rhs = np.arange(1.0, 25).reshape(12, 2, order='F')
+    np.testing.assert_allclose(mtimes(c, rhs), np.kron(A23, np.kron(A2, A2)) @ rhs, rtol=1e-13, atol=0)
+
+
+def test_an_affixed_implicit_polyadic_nests_and_keeps_its_action():
+    """`kron(prefix(eye(2),small),eye(2))`: the unit prefix goes, and MATLAB's cores are a handle and an opium."""
+    c = kron(polyadic_prefix(np.eye(2), _small()), np.eye(2))
+
+    assert callable(c.cores[0][0]) and isinstance(c.cores[0][1], Opium)
+    assert c.core_dims == [[[2, 3], None]]
+    rhs = np.arange(1.0, 13).reshape(6, 2, order='F')
+    np.testing.assert_allclose(mtimes(c, rhs), np.kron(A23, np.eye(2)) @ rhs, rtol=1e-14, atol=0)
+
+
+def test_the_callers_implicit_polyadic_is_left_as_it_was():
+    """MATLAB passes by value: the operand keeps one core and one metadata entry."""
+    small = _small()
+
+    kron(small, np.eye(2))
+    kron(np.eye(2), small)
+
+    assert len(small.cores[0]) == 1 and small.core_dims == [[[2, 3]]] and len(small.core_adj[0]) == 1
+
+
+def test_a_bare_description_is_not_an_operand():
+    """An implicit core description is not numeric: it enters a polyadic through the constructor only."""
+    with pytest.raises(ValueError, match='operands must be either matrices or polyadics'):
+        kron(_implicit(), np.eye(2))

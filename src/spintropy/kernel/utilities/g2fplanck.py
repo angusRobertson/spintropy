@@ -83,7 +83,22 @@ def g2fplanck(
 
     # Call Spinach to build magnet Zeeman Hamiltonian (per Tesla)
     H, _ = hamiltonian(assume(spin_system, 'labframe', 'zeeman'))
-    H = H / spin_system['inter']['magnet']
+    magnet = spin_system['inter']['magnet']
+
+    # Divide the real and imaginary parts of the stored elements by the magnet apart, each in one rounding
+    # KEEP: 443e219c7e36df39603204
+    elements = H.data if sps.issparse(H) else np.asarray(H)
+    if np.iscomplexobj(elements):
+        per_tesla = np.empty_like(elements)
+        per_tesla.real = elements.real / magnet
+        per_tesla.imag = elements.imag / magnet
+    else:
+        per_tesla = elements / magnet
+    if sps.issparse(H):
+        H = H.copy()
+        H.data = per_tesla
+    else:
+        H = per_tesla
 
     # Work on a copy so that the caller's parameters are never written to
     parameters = dict(parameters)

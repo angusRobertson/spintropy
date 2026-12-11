@@ -110,7 +110,7 @@ def glucose_exsy_a():
         sys = {}
         sys['output'] = 'hush'
         sys['disable'] = ['hygiene']
-        sys['enable'] = ['greedy']
+        sys['enable'] = ['zte', 'greedy']
 
         # Magnet field
         sys['magnet'] = 9.4

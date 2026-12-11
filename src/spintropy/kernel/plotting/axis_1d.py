@@ -108,7 +108,7 @@ def axis_1d(spin_system: dict, parameters: dict) -> tuple[np.ndarray, str]:
         report(spin_system, num2str(zerofill) + '-point axis from ' + num2str(ax[0]) + ' to ' + num2str(ax[-1]) + ' Hz')
 
     # Carrier frequency of the spin in Hz
-    _mult, gamma = spin(parameters['spins'][0])
+    _mult, gamma, _ = spin(parameters['spins'][0])
     basefrq = -gamma * spin_system['inter']['magnet'] / (2 * np.pi)
 
     # Make the isotope mass number an upper index
@@ -133,13 +133,13 @@ def axis_1d(spin_system: dict, parameters: dict) -> tuple[np.ndarray, str]:
     elif axis_units == 'Gauss':
         # Pulsed FFT EPR style Gauss axis for rotating frame simulations
         ax_label = 'Magnetic induction / Gauss'
-        _mult_e, gamma_e = spin('E')
+        _mult_e, gamma_e, _ = spin('E')
         ax = 1e4 * (spin_system['inter']['magnet'] - 2 * np.pi * ax / gamma_e)
 
     elif axis_units == 'mT':
         # Pulsed FFT EPR style mT axis for rotating frame simulations
         ax_label = 'Magnetic induction / mT'
-        _mult_e, gamma_e = spin('E')
+        _mult_e, gamma_e, _ = spin('E')
         ax = 1e3 * (spin_system['inter']['magnet'] - 2 * np.pi * ax / gamma_e)
 
     elif axis_units == 'Hz':

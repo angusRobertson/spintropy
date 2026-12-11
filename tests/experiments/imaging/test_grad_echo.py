@@ -100,8 +100,8 @@ def _fid(spins: list, offset: list | float) -> np.ndarray:
 @pytest.mark.parametrize(
     'spins, sum_of_moduli, third_point',
     [
-        pytest.param(['1H', '13C'], 26.9428902680964, 1.71081389383 + 2.45973424188j, id='proton-first'),
-        pytest.param(['13C', '1H'], 80.9891512842849, 7.96379858205 + 4.19105079677j, id='carbon-first'),
+        pytest.param(['1H', '13C'], 26.942890268249883, 1.7108138973573384 + 2.459734239442283j, id='proton-first'),
+        pytest.param(['13C', '1H'], 80.98915258803837, 7.963920664098086 + 4.190818995799502j, id='carbon-first'),
     ],
 )
 def test_a_list_of_two_names_gives_matlabs_fid_on_its_first_name(spins, sum_of_moduli, third_point):

@@ -194,9 +194,11 @@ def test_finite_difference_suite():
     )
 
     # Fourier spectral differentiation is exact for a represented sine wave
+    spin_system: dict = {'sys': {}}
+    spin_system['sys']['enable'] = []
     N = 16
-    grid, D1 = fourdif(N, 1)
-    _, D2 = fourdif(N, 2)
+    grid, D1 = fourdif(spin_system, N, 1)
+    _, D2 = fourdif(spin_system, N, 2)
     s = np.sin(grid)
     test_close(
         'fourdif first derivative',
@@ -299,8 +301,6 @@ def test_finite_difference_suite():
         )
 
     # Directional derivative of a commuting matrix exponential has a closed form
-    spin_system: dict = {}
-    spin_system['sys'] = {}
     spin_system['sys']['output'] = 'hush'
     spin_system['sys']['enable'] = []
     spin_system['sys']['disable'] = []

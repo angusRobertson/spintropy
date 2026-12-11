@@ -27,9 +27,10 @@ under test:
   package's lab-frame Hamiltonian at the same orientation.
 
 muB is CODATA 2022, as in `tolerances()`, and h and kB are exact. The package's
-Zeeman frequency is |gamma_e|*B/freeg, which differs from muB*B/hbar by 1.36e-9
-relative, because `spin('E')` carries the CODATA 2018 electron gamma while muB
-and `tolerances()`'s freeg are CODATA 2022, as in Spinach. The magnetisation
+Zeeman frequency is |gamma_e|*B/freeg, which differs from muB*B/hbar by 6.5e-12
+relative: `spin('E')` carries CODATA 2022's published electron gamma, as
+Spinach's isotope table does, and muB and `tolerances()`'s freeg are CODATA
+2022's, whose product over hbar falls 6.5e-12 below it. The magnetisation
 checks below allow 1e-8 relative, and the Hamiltonian check 1e-8 of its largest
 element.
 

@@ -61,6 +61,9 @@ def inad_three_spin_2d():
     bas['formalism'] = 'sphten-liouv'
     bas['approximation'] = 'none'
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)
@@ -83,10 +86,11 @@ def inad_three_spin_2d():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]))
 
     # Loop over isotopomers
+    # KEEP: e6b9dcdd786b2ed196bb54
     spectrum = parfor(
         isotopomer_states_cos_plus_sin,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, inadequate_2d, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, inadequate_2d, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

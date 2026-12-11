@@ -55,7 +55,7 @@ def hoesy_ftyr_b():
     inter['temperature'] = 298
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 5.0, 'inter_cutoff': 2.0}
 
     # Spinach housekeeping

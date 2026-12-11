@@ -10,9 +10,11 @@ isotopologue would silently build the swapped one twice.
 
 The fixture is upstream's own, `local_isoswap_inputs()` in MATLAB Spinach's
 `tests/kernel/test_dynamic_remaining_core_suite.m`. The expected
-values are a MATLAB R2026a measurement of
+values are a MATLAB measurement of
 `[sys_out,inter_out]=isoswap(sys,inter,1,'2H')` on it (its inputs
-are `_inputs()` below):
+are `_inputs()` below), R2026a for the lines without a gamma ratio and
+R2025b at upstream `27dcefef`, whose isotope table moved the ratios, for
+the lines that carry one:
 
     WARNING: quadratic coupling for spin 1 wiped (not transferable).
     ISO caller_isotopes 1H 13C
@@ -21,18 +23,18 @@ are `_inputs()` below):
     ISO caller_m21 2 0 0 0 2 0 0 0 2
     ISO out_isotopes 2H 13C
     ISO out_m11_empty 1
-    ISO out_m12_11 0.15350606801243491
-    ISO out_m21_11 0.30701213602486982
-    ISO gamma_ratio 0.15350606801243491
+    ISO out_m12_11 0.15350610464909997
+    ISO out_m21_11 0.30701220929819995
+    ISO gamma_ratio 0.15350610464909997
 
 The tritiated isotopologue, `[sys_t,inter_t]=isoswap(sys,inter,1,'3H')` on the
-same fixture:
+same fixture, all of it R2025b at `27dcefef`:
 
     WARNING: quadratic coupling for spin 1 wiped (not transferable).
     ISOT out_isotopes 3H 13C
-    ISOT out_m12 1.0666396747522049 0 0 0 1.0666396747522049 0 0 0 1.0666396747522049
-    ISOT out_m21 2.1332793495044098 0 0 0 2.1332793495044098 0 0 0 2.1332793495044098
-    ISOT gamma_ratio_3H_1H 1.0666396747522049
+    ISOT out_m12 1.0666399209945365 0 0 0 1.0666399209945365 0 0 0 1.0666399209945365
+    ISOT out_m21 2.1332798419890731 0 0 0 2.1332798419890731 0 0 0 2.1332798419890731
+    ISOT gamma_ratio_3H_1H 1.0666399209945365
 
 Coverage: SCOPE31-PARTIAL -- this pins the by-value contract and the matrix
 representation on upstream's fixture. It does not cover the eigensystem
@@ -47,16 +49,16 @@ import numpy as np
 
 from spintropy import isoswap
 
-# MATLAB R2026a, spin('2H')/spin('1H')
-MATLAB_GAMMA_RATIO = 0.15350606801243491
+# MATLAB R2025b, spin('2H')/spin('1H')
+MATLAB_GAMMA_RATIO = 0.15350610464909997
 
-# MATLAB R2026a, inter_out.coupling.matrix{1,2}(1,1) and {2,1}(1,1)
-MATLAB_OUT_M12_11 = 0.15350606801243491
-MATLAB_OUT_M21_11 = 0.30701213602486982
+# MATLAB R2025b, inter_out.coupling.matrix{1,2}(1,1) and {2,1}(1,1)
+MATLAB_OUT_M12_11 = 0.15350610464909997
+MATLAB_OUT_M21_11 = 0.30701220929819995
 
-# MATLAB R2026a, spin('3H')/spin('1H'), and inter_t.coupling.matrix{2,1}(1,1) for the 3H swap
-MATLAB_GAMMA_RATIO_3H = 1.0666396747522049
-MATLAB_OUT_T_M21_11 = 2.1332793495044098
+# MATLAB R2025b, spin('3H')/spin('1H'), and inter_t.coupling.matrix{2,1}(1,1) for the 3H swap
+MATLAB_GAMMA_RATIO_3H = 1.0666399209945365
+MATLAB_OUT_T_M21_11 = 2.1332798419890731
 
 
 def _inputs() -> tuple[dict, dict]:

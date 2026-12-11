@@ -106,7 +106,7 @@ import numpy as np
 import pytest
 from matplotlib.colors import to_rgb, to_rgba
 
-from spintropy import axis_1d, fdvec, kxlabel, plot_1d
+from spintropy import axis_1d, fdvec, kxlabel, plot_1d, spin
 
 # The matrix that sat_rec_strychnine and inv_rec_strychnine plot
 ZEROFILL = 4096
@@ -277,8 +277,8 @@ def test_the_strychnine_call_draws_each_column_on_the_axis_of_ft_axis_m(figure):
 
     # ft_axis.m for an even count: npoints+1 points across the sweep, the last dropped, the offset added
     offset_axis = np.linspace(-1250.0, 1250.0, 65)[:-1] + 1250.0
-    # axis_1d.m's ppm case, with spin.m's magnetogyric ratio for 1H
-    carrier_frequency = -2.6752218744e8 * 5.9 / (2 * np.pi)
+    # axis_1d.m's ppm case, with the magnetogyric ratio that spin() gives for 1H
+    carrier_frequency = -spin('1H')[1] * 5.9 / (2 * np.pi)
     ppm_axis = -1e6 * offset_axis / carrier_frequency
 
     lines = figure.axes[0].get_lines()
@@ -288,7 +288,7 @@ def test_the_strychnine_call_draws_each_column_on_the_axis_of_ft_axis_m(figure):
         np.testing.assert_array_equal(line.get_ydata(), spectra[:, column])
 
     # The first three points and the last of the axis MATLAB drew for this call
-    matlab_points = [0.0, 0.15549917332684363, 0.31099834665368725, 9.7964479195911487]
+    matlab_points = [0.0, 0.15549917353609619, 0.31099834707219237, 9.7964479327740595]
     np.testing.assert_allclose(lines[0].get_xdata()[[0, 1, 2, -1]], matlab_points, rtol=1e-12, atol=1e-12)
 
 
@@ -481,9 +481,9 @@ def test_a_sweep_that_is_not_real_numbers_is_refused_as_plot_1d_m_refuses_it(spi
 # What plot_1d.m drew in MATLAB R2025b, for a 1000 Hz sweep, zero offset, 64 points and a
 # magnet of 14.1 T: the spin, the units, the first and the last element of the axis, each rounded to 12 digits
 MATLAB_AXES = [
-    ('15N', 'ppm', 8.21376199416, -7.95708193184),
-    ('1H', 'GHz-labframe', -0.600341947101, -0.600342931476),
-    ('1H', 'ppm', -0.832857983663, 0.806831171673),
+    ('15N', 'ppm', 8.21755947833, -7.96076074463),
+    ('1H', 'GHz-labframe', -0.600341946294, -0.600342930669),
+    ('1H', 'ppm', -0.832857984783, 0.806831172759),
 ]
 MATLAB_AXIS_IDS = ['15N-ppm-descending', '1H-labframe-descending', '1H-ppm-ascending']
 

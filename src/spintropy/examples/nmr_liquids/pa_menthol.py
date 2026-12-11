@@ -52,7 +52,7 @@ def pa_menthol():
     bas['sym_spins'] = [[3, 4, 5], [8, 9, 10], [11, 12, 13]]
 
     # Algorithms
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

@@ -57,12 +57,15 @@ def fig_6_microwave_free():
     final_field = 9.39
 
     # Match exchange coupling to the midpoint field
-    _, gamma_E = spin('E')
-    _, gamma_1H = spin('1H')
+    _, gamma_E, _ = spin('E')
+    _, gamma_1H, _ = spin('1H')
     inter['coupling']['scalar'][1][2] = match_field * (gamma_E + gamma_1H) / (2 * np.pi)
 
     # Increase viscosity
     inter['tau_c'] = [2.2e-9]
+
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
 
     # Get thermal equilibrium at starting field
     sys['magnet'] = start_field

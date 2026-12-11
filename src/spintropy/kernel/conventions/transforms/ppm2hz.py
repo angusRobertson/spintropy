@@ -51,7 +51,7 @@ def ppm2hz(ppm: float | np.ndarray, B0: float | np.ndarray, nucleus: str) -> flo
     _grumble(ppm, B0, nucleus)
 
     # Get the magnetogyric ratio
-    _, gamma = spin(nucleus)
+    _, gamma, _ = spin(nucleus)
 
     # Calculate resonance offset in Hz
     hz = 1e-6 * ppm * (B0 * gamma / (2 * np.pi))

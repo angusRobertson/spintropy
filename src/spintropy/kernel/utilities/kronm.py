@@ -6,7 +6,8 @@ opening Kronecker products. Syntax:
 
 Parameters:
 
-    q - list of Kronecker term matrices
+    q - list of matrices or implicit core descriptions
+        with action and dims fields, as in Polyadic()
 
     x - a vector or a matrix of appropriate dimension
 
@@ -46,8 +47,10 @@ def kronm(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
 
     Parameters
     ----------
-    q : list of np.ndarray or sps.spmatrix
-        List of matrices whose Kronecker product is implied.
+    q : list of np.ndarray, sps.spmatrix or dict
+        List of matrices whose Kronecker product is implied. An implicit
+        factor is a dict with a callable under 'action', which takes a
+        matrix and acts on its columns, and [nrows, ncols] under 'dims'.
 
     x : np.ndarray or sps.spmatrix
         A vector or matrix of appropriate dimension.
@@ -63,6 +66,14 @@ def kronm(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
 
     # Number of matrices in q
     nmats = len(q)
+
+    # A list with an implicit factor takes the reference algorithm, and never returns the caller's array
+    # DIV: 01f0e77527f93df7e3bedd
+    if any(isinstance(mat, dict) for mat in q):
+        product = _kronm_by_permutation(q, x)
+        if isinstance(x, np.ndarray) and np.may_share_memory(product, x):
+            product = product.copy()
+        return product
 
     # Convert x to dense if sparse
     if sps.issparse(x):
@@ -197,7 +208,9 @@ def _kronm_by_permutation(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
     row_dims = np.zeros(nmats, dtype=int)
     col_dims = np.zeros(nmats, dtype=int)
     for n in range(nmats):
-        row_dims[n], col_dims[n] = q[nmats - 1 - n].shape
+        core = q[nmats - 1 - n]
+        dims = core['dims'] if isinstance(core, dict) else core.shape
+        row_dims[n], col_dims[n] = np.asarray(dims).reshape(-1)
 
     # Dimension map for x
     x_dims = np.concatenate([col_dims, [ncols]])
@@ -218,7 +231,7 @@ def _kronm_by_permutation(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
             x = np.reshape(x, (first_dim, other_prod), order='F')
 
             # Run multiplication and update dimension map
-            x = _mat_mul(q[nmats - 1], x)
+            x = _core_apply(q[nmats - 1], x)
             x_dims[0] = row_dims[0]
 
             # Roll other dimensions back up
@@ -237,7 +250,7 @@ def _kronm_by_permutation(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
             x = np.reshape(x, (col_dims[n], total // col_dims[n]), order='F')
 
             # Run multiplication and update dimension map
-            x = _mat_mul(q[q_idx], x)
+            x = _core_apply(q[q_idx], x)
             x_dims[n] = row_dims[n]
 
             # Roll other dimensions back up
@@ -258,6 +271,25 @@ def _kronm_by_permutation(q: list, x: np.ndarray | sps.spmatrix) -> np.ndarray:
         x = x.ravel()
 
     return x
+
+
+def _core_apply(core: np.ndarray | sps.spmatrix | dict, x: np.ndarray) -> np.ndarray:
+    """Action of a matrix or an implicit core description on a dense matrix."""
+
+    # A matrix multiplies
+    if not isinstance(core, dict):
+        return _mat_mul(core, x)
+
+    # An action gets an operand it cannot write
+    # KEEP: 40f8628c90177ae4d21b2d
+    operand = x.view()
+    operand.flags.writeable = False
+    result = core['action'](operand)
+
+    # The product as a dense array
+    if sps.issparse(result):
+        result = result.toarray()
+    return np.asarray(result)
 
 
 def _mat_mul(mat: np.ndarray | sps.spmatrix, vec: np.ndarray) -> np.ndarray:
@@ -284,6 +316,29 @@ def _mat_mul(mat: np.ndarray | sps.spmatrix, vec: np.ndarray) -> np.ndarray:
     return result
 
 
+def _is_row_of_two_positive_integers(dims: object) -> bool:
+    """Whether dims is a real numeric row of two finite positive whole numbers."""
+
+    # A list, a tuple or an array of numbers, and not of logicals
+    if not isinstance(dims, (list, tuple, np.ndarray)):
+        return False
+    try:
+        dims_array = np.asarray(dims)
+    except ValueError:
+        return False
+    if not (np.issubdtype(dims_array.dtype, np.integer) or np.issubdtype(dims_array.dtype, np.floating)):
+        return False
+
+    # A row of two: a flat pair, or one row of two columns
+    if dims_array.shape not in ((2,), (1, 2)):
+        return False
+
+    # Finite, positive and whole
+    if np.any(~np.isfinite(dims_array)) or np.any(dims_array < 1) or np.any(np.mod(dims_array, 1) != 0):
+        return False
+    return True
+
+
 def _grumble(q: list, x: np.ndarray | sps.spmatrix) -> None:
     """Consistency enforcement for kronm function inputs."""
 
@@ -291,13 +346,18 @@ def _grumble(q: list, x: np.ndarray | sps.spmatrix) -> None:
     if not isinstance(q, (list, tuple)):
         raise ValueError('Q must be a cell array.')
 
-    # Each element of q must be a matrix (ndarray, sparse, Polyadic, Opium, etc.)
+    # Each element of q must be a matrix (ndarray, sparse, Polyadic, Opium, etc.) or an implicit factor
     # DIV: 6f2ba1fd7a94ad60e04c11
     for mat in q:
-        if not hasattr(mat, 'shape') or not hasattr(mat, '__matmul__'):
-            raise ValueError('Q must be a cell array of matrices.')
-        if len(mat.shape) != 2:
-            raise ValueError('Q must be a cell array of matrices.')
+        if isinstance(mat, dict):
+            if 'action' not in mat or not callable(mat['action']):
+                raise ValueError('implicit factors need a function handle action.')
+            if 'dims' not in mat or not _is_row_of_two_positive_integers(mat['dims']):
+                raise ValueError('implicit factor dims must be a row of two positive integers.')
+        elif not hasattr(mat, 'shape') or not hasattr(mat, '__matmul__') or len(mat.shape) != 2:
+            raise ValueError('Q must be a cell array of matrices or implicit factors.')
+        elif getattr(getattr(mat, 'dtype', None), 'kind', '') in ('b', 'U', 'S'):
+            raise ValueError('Q must be a cell array of matrices or implicit factors.')
 
     # x must be numeric
     if not isinstance(x, (np.ndarray, sps.spmatrix)):

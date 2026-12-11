@@ -80,19 +80,23 @@ _THREADED_TAYLOR_MIN_WORK = 1_000_000
 # Row-block boundaries of the threaded Taylor series fall on multiples of this
 _THREADED_TAYLOR_ALIGN_ROWS = 64
 
+# Members of a stack that the small-matrix bypass sends to a worker as one task
+# KEEP: 9fe535dca7d494c8436ceb
+_BYPASS_MEMBERS_PER_TASK = 16
 
-def _step_algorithm(k, rho, spin_system, L, time_step, nsteps):
-    """One element of the rho stack."""
+
+def _step_algorithm(rho_member, spin_system, L, time_step, nsteps):
+    """One element of the rho stack, which is the loop's item."""
 
     # Call the commutator series procedure
-    return _comm_series(spin_system, L, rho[k], time_step, nsteps)
+    return _comm_series(spin_system, L, rho_member, time_step, nsteps)
 
 
-def _bypass_algorithm(n, rho, P):
-    """One element of the rho stack under the small-matrix expm bypass."""
+def _bypass_algorithm(rho_member, P):
+    """One element of the rho stack, which is the loop's item, under the small-matrix expm bypass."""
 
     # Apply the propagator by similarity transformation
-    return P @ rho[n] @ P.conj().T
+    return P @ rho_member @ P.conj().T
 
 
 def step(
@@ -119,9 +123,17 @@ def step(
     # Check consistency
     _grumble(L, rho, time_step)
 
+    # A number state is a matrix of one element
+    if not isinstance(rho, list):
+        rho = _number_as_matrix(rho)
+
     # Zero time step shortcut
     if time_step == 0:
         return _narrow(rho)
+
+    # A number is a matrix of one element, and one element beside a larger matrix is that multiple of the unit matrix
+    # DIV: 09e257b43b6d522ca7e7fc
+    L, rho = _scalars_as_matrices(L, rho, spin_system['bas']['formalism'])
 
     # Do we want to run on GPU?
     want_gpu = 'gpu' in spin_system['sys']['enable']
@@ -177,11 +189,13 @@ def step(
             # A list of matrices
             if isinstance(rho, list):
                 # Parallel over the stack
+                # KEEP: 60250694345debcd3cd37b
                 rho = parfor(
                     _bypass_algorithm,
-                    range(len(rho)),
-                    (rho, P),
+                    rho,
+                    (P,),
                     serial=False,
+                    chunksize=_BYPASS_MEMBERS_PER_TASK,
                 )
 
             else:
@@ -222,10 +236,11 @@ def step(
             parfor_makes_sense = (_get_dim(rho) > 256) and (len(rho) > 32) and (not want_gpu)
 
             # Parallel loop over rho stack
+            # KEEP: 60250694345debcd3cd37b
             rho = parfor(
                 _step_algorithm,
-                range(len(rho)),
-                (rho, spin_system, L, time_step, nsteps),
+                rho,
+                (spin_system, L, time_step, nsteps),
                 serial=not parfor_makes_sense,
             )
 
@@ -595,15 +610,94 @@ def _narrow(
     return value
 
 
-def _is_valid_array(x: np.ndarray | sps.spmatrix) -> bool:
-    """Check if x is a valid numeric array (NumPy, SciPy sparse, CuPy, or Polyadic)."""
-    bk = get_backend()
-    return isinstance(x, np.ndarray) or sps.issparse(x) or bk.is_gpu(x) or hasattr(x, '__matmul__')
+def _is_number(x: object) -> bool:
+    """Whether x is a Python or NumPy number; a boolean is not one."""
+    return isinstance(x, (int, float, complex, np.number)) and not isinstance(x, bool)
 
 
-def _all_finite(x: np.ndarray | sps.spmatrix) -> bool:
-    """Finiteness of a dense, sparse or GPU array or of a Polyadic; True for anything else."""
+def _is_boolean_or_text(x: object) -> bool:
+    """Whether x is a boolean or a character string, or an array of them."""
+    return isinstance(x, (bool, str, bytes)) or getattr(getattr(x, 'dtype', None), 'kind', '') in ('b', 'U', 'S')
+
+
+def _scalars_as_matrices(
+    L: np.ndarray | sps.spmatrix | complex | list,
+    rho: np.ndarray | sps.spmatrix | complex | list,
+    formalism: str,
+) -> tuple[np.ndarray | sps.spmatrix | list, np.ndarray | sps.spmatrix | list]:
+    """The generator and the state with every number as a 1x1 array, and with a 1x1 generator beside a larger
+    state, or in Hilbert space a 1x1 state beside a larger generator, as that multiple of the unit matrix."""
+
+    # A list of states is a stack in Hilbert space only
+    hilbert = formalism not in ('sphten-liouv', 'zeeman-liouv', 'zeeman-wavef')
+
+    # Numbers become matrices of one element
+    L = [_number_as_matrix(Ln) for Ln in L] if isinstance(L, list) else _number_as_matrix(L)
+    if not isinstance(rho, list):
+        rho = _number_as_matrix(rho)
+    elif hilbert:
+        rho = [_number_as_matrix(rn) for rn in rho]
+
+    # One element of generator beside a larger state
+    state_dim = _row_count(rho)
+    if isinstance(L, list):
+        L = [_multiple_of_unit(Ln, state_dim, True) for Ln in L]
+    else:
+        L = _multiple_of_unit(L, state_dim, True)
+
+    # One element of state beside a larger generator
+    if hilbert:
+        generator_dim = _row_count(L)
+        if isinstance(rho, list):
+            rho = [_multiple_of_unit(rn, generator_dim, False) for rn in rho]
+        else:
+            rho = _multiple_of_unit(rho, generator_dim, False)
+
+    return L, rho
+
+
+def _number_as_matrix(x: np.ndarray | sps.spmatrix | complex) -> np.ndarray | sps.spmatrix:
+    """A number as a 1x1 array, an integer as the double it stands for; anything else as it is."""
+
+    if _is_number(x):
+        matrix = np.array([[x]])
+        return matrix.astype(float) if matrix.dtype.kind in 'iu' else matrix
+    return x
+
+
+def _multiple_of_unit(x: np.ndarray | sps.spmatrix, dim: int, sparse: bool) -> np.ndarray | sps.spmatrix:
+    """A 1x1 NumPy array or SciPy sparse matrix as that multiple of the unit matrix of a dimension above one,
+    sparse or dense; anything else as it is."""
+
+    if dim > 1 and (isinstance(x, np.ndarray) or sps.issparse(x)) and x.shape == (1, 1):
+        value = x.toarray()[0, 0] if sps.issparse(x) else x[0, 0]
+        return value * sps.eye(dim, format='csc') if sparse else value * np.eye(dim)
+    return x
+
+
+def _row_count(x: np.ndarray | sps.spmatrix | list) -> int:
+    """The row count of a matrix, a vector, or the first member of a list; one for anything without a shape."""
+
+    if isinstance(x, list):
+        return _row_count(x[0]) if len(x) > 0 else 1
+    shape = getattr(x, 'shape', None)
+    return int(shape[0]) if shape else 1
+
+
+def _is_valid_array(x: np.ndarray | sps.spmatrix | complex) -> bool:
+    """Check if x is numeric: a number, or a NumPy, SciPy sparse or CuPy array, a Polyadic or another object with
+    a matrix product. Booleans and character strings are not numeric, alone or as the data type of an array."""
     bk = get_backend()
+    if _is_boolean_or_text(x):
+        return False
+    return _is_number(x) or isinstance(x, np.ndarray) or sps.issparse(x) or bk.is_gpu(x) or hasattr(x, '__matmul__')
+
+
+def _all_finite(x: np.ndarray | sps.spmatrix | complex) -> bool:
+    """Finiteness of a number, of a dense, sparse or GPU array or of a Polyadic; True for anything else."""
+    bk = get_backend()
+    if _is_number(x):
+        return bool(np.isfinite(x))
     if sps.issparse(x):
         return bool(np.all(np.isfinite(x.data)))
     if isinstance(x, np.ndarray):
@@ -626,7 +720,7 @@ def _grumble(
     """Input validation for step."""
 
     # Check time_step
-    if not np.isscalar(time_step):
+    if not np.isscalar(time_step) or _is_boolean_or_text(time_step):
         raise ValueError('time_step must be a scalar.')
 
     # Check L
@@ -639,6 +733,11 @@ def _grumble(
             if not _is_valid_array(L[n]):
                 raise ValueError('L must be a matrix or a list of matrices.')
 
+    # Check rho
+    if not isinstance(rho, list):
+        if not _is_valid_array(rho):
+            raise ValueError('L must be a matrix, a vector, or a list thereof.')
+
     # Check L is finite
     if not isinstance(L, list):
         if not _all_finite(L):
@@ -647,11 +746,6 @@ def _grumble(
         for n in range(len(L)):
             if not _all_finite(L[n]):
                 raise ValueError('evolution generator is not finite.')
-
-    # Check rho
-    if not isinstance(rho, list):
-        if not _is_valid_array(rho):
-            raise ValueError('L must be a matrix, a vector, or a list thereof.')
 
     # Check rho is finite
     if not isinstance(rho, list):

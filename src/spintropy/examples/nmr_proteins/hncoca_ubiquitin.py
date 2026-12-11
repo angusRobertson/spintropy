@@ -51,7 +51,7 @@ def hncoca_ubiquitin():
     bas['prox_level'] = 1
 
     # Algorithmic options ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['disable'] = ['krylov']
 
     # Spinach housekeeping

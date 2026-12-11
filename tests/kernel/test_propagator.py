@@ -22,8 +22,17 @@ that the failure they guard against is a failure and not a hung run.
 A cache record serves a plain array, as the call that wrote it returned, and a
 one-element time step is the scalar it holds, as MATLAB's isscalar has it.
 
+With term chopping off, the Taylor series ends on a term whose stored elements
+are all zero. Those tests count the products of the series and fail one that
+passes a limit no convergent series reaches, so that a series that never ends is
+a failure and not a hung run. The series of the 'gpu' flag, which runs above
+dimension 500 with its terms on the device, is driven on a stand-in device
+whose sparse product keeps the zeros it computes, and on CuPy where a device is
+present.
+
 Coverage: PARTIAL -- this pins the cache's key and its write gate, the record's
-type, the time step's form and the refusal. It is not full coverage of
+type, the time step's form, the refusal and the end of an unrounded series on
+the host and on the device. It is not full coverage of
 src/spintropy/kernel/propagator.py.
 """
 
@@ -43,6 +52,7 @@ import pytest
 import scipy.linalg as sla
 import scipy.sparse as sps
 
+from _device_standin import DeviceBackend, DeviceSparse, install_cupy_backend
 from spintropy import create, propagator
 
 TIME_STEP = 0.13
@@ -329,6 +339,220 @@ class TestAFiniteGeneratorIsUntouched:
         )
         plain_system['tols']['small_matrix'] = 200
         assert propagator(plain_system, _generator_of('dense', 4, np.nan), TIME_STEP) is answer
+
+
+# After scaling, the norm of -i*L*dt is at most one, so term n of the series is at most 1/n! in norm, which is
+# below the smallest double from n = 178 on. A series still running after this many products is not going to end
+PRODUCT_LIMIT = 400
+
+
+@pytest.fixture
+def products(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Counts the products of the Taylor series, and fails a series that passes PRODUCT_LIMIT of them.
+
+    Without the limit the failure these tests guard against is a test that never returns.
+    """
+    module = importlib.import_module('spintropy.kernel.propagator')
+    real_product = module.mtimes_fallback
+    count = [0]
+
+    def counted_product(*arguments: object) -> object:
+        count[0] += 1
+        if count[0] > PRODUCT_LIMIT:
+            raise AssertionError(f'the Taylor series is still running after {PRODUCT_LIMIT} products')
+        return real_product(*arguments)
+
+    monkeypatch.setattr(module, 'mtimes_fallback', counted_product)
+    return count
+
+
+def _zero_prop_chop(spin_system: dict) -> None:
+    spin_system['tols']['prop_chop'] = 0
+
+
+def _block_sparse(generator: sps.csc_matrix) -> sps.bsr_matrix:
+    """The generator in 2 x 2 blocks: a storage whose products keep a block that has become all zero."""
+    return sps.bsr_matrix(generator, blocksize=(2, 2))
+
+
+def _damped_generator(dimension: int = 40) -> sps.csc_matrix:
+    """A nonnormal tridiagonal generator with a uniform damping term, its norm times the step under one."""
+    bands = np.vstack([-0.31 * np.ones(dimension), np.arange(1, dimension + 1) / dimension, 0.73 * np.ones(dimension)])
+    eye = sps.eye(dimension, format='csc')
+    return sps.spdiags(bands, [-1, 0, 1], dimension, dimension, format='csc') - 0.2j * eye
+
+
+@pytest.mark.parametrize('switch_chopping_off', [_disable_clean_up, _zero_prop_chop], ids=['clean-up off', 'chop 0'])
+class TestAnUnroundedSeriesEndsOnNumericalZeros:
+    """With chopping off nothing removes a term's stored zeros, so the count of stored elements never reaches zero.
+
+    propagator.m ends its series on `nnz(next_term)>0`, and since upstream's 5d6fd5ed (#592) also, when no term is
+    chopped, on `any(nonzeros(next_term))`. In MATLAB the terms of a sparse generator came to hold explicitly
+    stored zeros, and its series did not end. scipy's CSC and CSR products drop an exact zero and its block-sparse
+    product keeps a block of them, so here the series did not end for a block-sparse generator. Every answer is
+    checked against scipy.linalg.expm, which shares nothing with the series.
+    """
+
+    @pytest.mark.parametrize('step', [TIME_STEP, -TIME_STEP, 1j * TIME_STEP, 0], ids=['dt', '-dt', 'i*dt', 'zero'])
+    def test_a_block_sparse_generator_ends_and_gives_the_exponential(
+        self, plain_system, products, switch_chopping_off, step
+    ):
+        plain_system['tols']['small_matrix'] = 2
+        switch_chopping_off(plain_system)
+        generator = _damped_generator()
+        answer = propagator(plain_system, _block_sparse(generator), step)
+        exact = sla.expm(-1j * step * generator.toarray())
+        np.testing.assert_allclose(sps.csc_matrix(answer).toarray(), exact, rtol=0, atol=1e-12)
+        assert 1 <= products[0] <= 178
+
+    def test_a_step_that_needs_squaring_ends_too(self, plain_system, products, switch_chopping_off):
+        """A norm of about seven: the series runs on the generator scaled by eight, and three squarings follow."""
+        plain_system['tols']['small_matrix'] = 2
+        switch_chopping_off(plain_system)
+        generator = _damped_generator()
+        answer = propagator(plain_system, _block_sparse(generator), 3.1)
+        exact = sla.expm(-1j * 3.1 * generator.toarray())
+        np.testing.assert_allclose(sps.csc_matrix(answer).toarray(), exact, rtol=0, atol=1e-11)
+
+    def test_a_nilpotent_generator_ends_at_its_first_zero_power(
+        self, plain_system, generator, products, switch_chopping_off
+    ):
+        """The 20 x 20 superdiagonal generator has a zero twentieth power and a nonzero nineteenth, so the series
+        makes twenty products exactly: the last is the first term with no element that is not zero."""
+        plain_system['tols']['small_matrix'] = 2
+        switch_chopping_off(plain_system)
+        dense = generator.toarray()
+        assert np.linalg.matrix_power(dense, 19).any() and not np.linalg.matrix_power(dense, 20).any()
+        answer = propagator(plain_system, _block_sparse(generator), TIME_STEP)
+        exact = sla.expm(-1j * TIME_STEP * dense)
+        np.testing.assert_allclose(sps.csc_matrix(answer).toarray(), exact, rtol=0, atol=1e-14)
+        assert products[0] == 20
+
+
+# A dimension above 500, where the series of the 'gpu' flag keeps its terms on the device
+DEVICE_DIMENSION = 512
+
+
+def _element_numbers(matrix: sps.csr_matrix) -> np.ndarray:
+    """The row-major number of each stored element of a CSR matrix with sorted indices, in ascending order."""
+    rows = np.repeat(np.arange(matrix.shape[0]), np.diff(matrix.indptr))
+    return rows * matrix.shape[1] + matrix.indices
+
+
+class _ZeroKeepingSparse(DeviceSparse):
+    """A stand-in device sparse matrix whose product stores every element that the patterns of its two factors
+    reach, a computed zero included, and whose count_nonzero() counts the stored elements that are not zero.
+
+    That is what cuSPARSE's product and CuPy's count_nonzero() do, and what scipy's CSR product does not. Measured
+    with CuPy 13.6.0 on an A40: a product with one cancelled element stored four elements where scipy's stores
+    three, a product whose two elements underflow stored two where scipy's stores none, and count_nonzero() left
+    each of those zeros out."""
+
+    # What each count_nonzero() call saw: the stored elements, and those of them that are not zero
+    counted: list[tuple[int, int]] = []
+
+    def count_nonzero(self) -> int:
+        nonzero = int(np.count_nonzero(self.matrix.data))
+        self.counted.append((self.matrix.nnz, nonzero))
+        return nonzero
+
+    def __matmul__(self, other):
+        if not isinstance(other, DeviceSparse):
+            return super().__matmul__(other)
+
+        # The pattern: a product of the two patterns in ones, none of whose sums can vanish
+        left, right = self.matrix, other.matrix
+        reached = sps.csr_matrix((np.ones(left.nnz), left.indices, left.indptr), shape=left.shape) @ sps.csr_matrix(
+            (np.ones(right.nnz), right.indices, right.indptr), shape=right.shape
+        )
+        reached.sort_indices()
+
+        # The values: scipy's product, which drops a zero, written into the pattern, which holds each of its elements
+        product = left @ right
+        product.sort_indices()
+        values = np.zeros(reached.nnz, dtype=product.dtype)
+        values[np.searchsorted(_element_numbers(reached), _element_numbers(product))] = product.data
+        return _ZeroKeepingSparse(sps.csr_matrix((values, reached.indices, reached.indptr), shape=reached.shape))
+
+    def __mul__(self, other):
+        return _ZeroKeepingSparse(super().__mul__(other).matrix)
+
+    __rmul__ = __mul__
+
+
+class _ZeroKeepingBackend(DeviceBackend):
+    """The stand-in backend with the sparse matrices above as its device sparse matrices. A device sparse matrix's
+    count is its stored elements, as the GPU backend reads it."""
+
+    def to_gpu(self, x):
+        return _ZeroKeepingSparse(x) if sps.issparse(x) else super().to_gpu(x)
+
+    def get_nnz(self, x):
+        return x.nnz if isinstance(x, DeviceSparse) else super().get_nnz(x)
+
+
+@pytest.fixture
+def device_system(plain_system) -> dict:
+    """A spin system with the 'gpu' flag, whose Taylor series keeps its terms on the device above dimension 500."""
+    plain_system['sys']['enable'] = ['gpu']
+    return plain_system
+
+
+@pytest.mark.parametrize('switch_chopping_off', [_disable_clean_up, _zero_prop_chop], ids=['clean-up off', 'chop 0'])
+class TestAnUnroundedSeriesEndsOnTheDeviceToo:
+    """propagator.m has one series for the device and one for the host, and upstream's 5d6fd5ed (#592) changes the
+    condition of both. A device sparse product that keeps the zeros it computes leaves every late term with stored
+    elements, all of them zero, so the count of stored elements alone never ends the series."""
+
+    def test_a_sparse_generator_on_the_stand_in_ends_and_gives_the_exponential(
+        self, device_system, products, monkeypatch, switch_chopping_off
+    ):
+        switch_chopping_off(device_system)
+        monkeypatch.setattr('spintropy.kernel.backend._active_backend', _ZeroKeepingBackend())
+        monkeypatch.setattr(_ZeroKeepingSparse, 'counted', [])
+        generator = _damped_generator(DEVICE_DIMENSION)
+        answer = propagator(device_system, generator, TIME_STEP)
+        exact = sla.expm(-1j * TIME_STEP * generator.toarray())
+        np.testing.assert_allclose(sps.csc_matrix(answer).toarray(), exact, rtol=0, atol=1e-12)
+        assert 1 <= products[0] <= 178
+
+        # One count for each term the series went on from, and one for the term it ended on, which is the only
+        # one with no element that is not zero and which still stores elements
+        counted = _ZeroKeepingSparse.counted
+        assert len(counted) == products[0] + 1
+        assert all(nonzero > 0 for _, nonzero in counted[:-1])
+        assert counted[-1][0] > 0 and counted[-1][1] == 0
+
+    def test_on_cupy_a_sparse_generator_ends_and_gives_the_exponential(
+        self, device_system, products, monkeypatch, switch_chopping_off
+    ):
+        """CuPy's own sparse matrices and cuSPARSE's own product. Skipped where CuPy or a device is absent."""
+        install_cupy_backend(monkeypatch)
+        import cupyx.scipy.sparse
+
+        # Record what the test of a term's elements is asked about, and what it answers
+        module = importlib.import_module('spintropy.kernel.propagator')
+        real_test = module._any_nonzero
+        asked = []
+
+        def recorded_test(term: object) -> bool:
+            answer = real_test(term)
+            asked.append((cupyx.scipy.sparse.issparse(term), answer))
+            return answer
+
+        monkeypatch.setattr(module, '_any_nonzero', recorded_test)
+        switch_chopping_off(device_system)
+        generator = _damped_generator(DEVICE_DIMENSION)
+        answer = propagator(device_system, generator, TIME_STEP)
+        exact = sla.expm(-1j * TIME_STEP * generator.toarray())
+        np.testing.assert_allclose(sps.csc_matrix(answer).toarray(), exact, rtol=0, atol=1e-12)
+        assert 1 <= products[0] <= 178
+
+        # Every term the series asked about was a sparse matrix on the device, and the one it ended on is the
+        # only one with no element that is not zero
+        assert len(asked) == products[0] + 1
+        assert all(on_device for on_device, _ in asked)
+        assert [verdict for _, verdict in asked].count(False) == 1 and asked[-1][1] is False
 
 
 def _dense_generator_with_a_sparse_late_term() -> np.ndarray:

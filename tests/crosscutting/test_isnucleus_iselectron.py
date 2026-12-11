@@ -22,13 +22,13 @@ class TestClassificationUnchanged:
             ('1H', True),
             ('15N', True),
             ('13C', True),
-            # 'T' is in the first-character set, so a transmon spec is a non-nucleus
+            # A transmon spec does not begin with a mass number, so it is a non-nucleus
             ('T3', False),
             ('E', False),
             ('E3', False),
             ('G', False),
             ('M', False),
-            # 'N' (the neutron) is in the exact-match set
+            # 'N' (the neutron) does not begin with a mass number either
             ('N', False),
         ],
     )
@@ -61,10 +61,9 @@ class TestInvalidSpecsNowRaise:
     @pytest.mark.parametrize('spec', ['T', 'C', 'V', 'Q'])
     def test_bare_letters_are_not_valid_specs(self, fn, spec):
         """Bare 'T'/'C'/'V' are rejected by MATLAB's spin(), so they must be
-        rejected here too. For these four letters isnucleus's
-        first-character set is therefore reached only with a level count
-        attached, as in 'T3'; bare 'E' is a valid spec and does reach it.
-        Preserving the quirk is the point of a faithful port."""
+        rejected here too: the grumble's spin() call refuses each of the four
+        letters before isnucleus's mass-number test is reached, while bare 'E'
+        is a valid spec and does reach it."""
         with pytest.raises(ValueError, match='unknown isotope.'):
             fn(spec)
 

@@ -60,6 +60,9 @@ def pulse_acquire_phenyl():
     inter['equilibrium'] = 'zero'
     inter['damp_rate'] = 1e7
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

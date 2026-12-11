@@ -130,8 +130,8 @@ def pa_difluoroheptane_syn():
     bas['longitudinal'] = [['19F']]
     bas['projections'] = [1]
 
-    # ZTE not useful here
-    sys['disable'] = ['zte']
+    # GPU is useful here
+    # sys['enable'] = ['gpu']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

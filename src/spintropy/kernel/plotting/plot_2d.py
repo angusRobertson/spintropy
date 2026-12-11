@@ -200,15 +200,15 @@ def plot_2d(
     magnet = spin_system['inter']['magnet']
 
     if axis_units == 'ppm':
-        _, gamma_f1 = spin(spins[0])
-        _, gamma_f2 = spin(spins[1])
+        _, gamma_f1, _ = spin(spins[0])
+        _, gamma_f2, _ = spin(spins[1])
         axis_f1 = 1e6 * (2 * np.pi) * axis_f1 / (gamma_f1 * magnet)
         axis_f2 = 1e6 * (2 * np.pi) * axis_f2 / (gamma_f2 * magnet)
         axis_f1_label = f'F1: {spins[0]} chemical shift / ppm'
         axis_f2_label = f'F2: {spins[1]} chemical shift / ppm'
 
     elif axis_units == 'Gauss':
-        _, gamma_e = spin('E')
+        _, gamma_e, _ = spin('E')
         axis_f1 = 10000 * (magnet - 2 * np.pi * axis_f1 / gamma_e)
         axis_f2 = 10000 * (magnet - 2 * np.pi * axis_f2 / gamma_e)
         axis_f1_label = 'F1: magnetic induction / Gauss'

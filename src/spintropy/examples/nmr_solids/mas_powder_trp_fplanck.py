@@ -67,7 +67,9 @@ def mas_powder_trp_fplanck():
 
     # Algorithmic options
     sys['tols'] = {'inter_cutoff': 5.0, 'prox_cutoff': 4.0}
-    # sys['enable'] = ['gpu']
+    sys['enable'] = ['zte']
+
+    # sys['enable'] = ['zte', 'gpu']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)
@@ -101,7 +103,7 @@ def mas_powder_trp_fplanck():
 
     # Algorithmic options
     sys['tols'] = {'inter_cutoff': 5.0, 'prox_cutoff': 4.0}
-    sys['enable'] = ['gpu']
+    sys['enable'] = ['zte', 'gpu']
 
     # Experimental chemical shifts, second conformation
     inter['zeeman']['matrix'] = shift_iso(inter['zeeman']['matrix'], 1, 124.2)

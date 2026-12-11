@@ -129,7 +129,7 @@ parameters['sweep'], parameters['zerofill'])` and runs in absolute frequency:
 after `fftshift(fft(...))` of an `L+`-detected signal, a spin with chemical
 shift delta lands at delta times the base frequency, in a window centred at
 `parameters['offset']`. Query the base frequency from Spintropy itself rather
-than external constants: `_, gamma = spin('1H')` returns the magnetogyric ratio
+than external constants: `_, gamma, _ = spin('1H')` returns the magnetogyric ratio
 in rad/(s*T), so `gamma * sys['magnet'] / (2e6 * np.pi)` is the Hz-per-ppm
 conversion factor. In the apodisation call, `['exp', k]` multiplies the FID by
 `exp(-k*x)` with `x` running from 0 to 1 across the FID, i.e. k e-folds of

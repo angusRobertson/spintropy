@@ -1,5 +1,33 @@
 # Starting points by physical problem
 
+## Contents
+
+- [Index of `examples/`](#index-of-examples)
+- [Optimal-control case studies](#optimal-control-case-studies)
+- [Liquid-state NMR, one dimension](#liquid-state-nmr-one-dimension)
+- [Liquid-state NMR, homonuclear 2D](#liquid-state-nmr-homonuclear-2d)
+- [Liquid-state NMR, heteronuclear 2D](#liquid-state-nmr-heteronuclear-2d)
+- [Proteins and nucleic acids](#proteins-and-nucleic-acids)
+- [Solid-state NMR, static powder and MAS](#solid-state-nmr-static-powder-and-mas)
+- [Quadrupolar nuclei and NQR](#quadrupolar-nuclei-and-nqr)
+- [EPR, field-swept and CW](#epr-field-swept-and-cw)
+- [EPR, pulsed: ESEEM, HYSCORE, ENDOR](#epr-pulsed-eseem-hyscore-endor)
+- [DEER](#deer)
+- [DNP](#dnp)
+- [PHIP and SABRE](#phip-and-sabre)
+- [Radical pairs, magnetic field effects, CIDNP](#radical-pairs-magnetic-field-effects-cidnp)
+- [Relaxation studies](#relaxation-studies)
+- [Chemical kinetics and exchange](#chemical-kinetics-and-exchange)
+- [MRI, imaging, flow and diffusion](#mri-imaging-flow-and-diffusion)
+- [Optimal control](#optimal-control)
+- [Fitting to experimental data](#fitting-to-experimental-data)
+- [Singlet states](#singlet-states)
+- [Zero-field and low-field NMR](#zero-field-and-low-field-nmr)
+- [Paramagnetic NMR and partial alignment](#paramagnetic-nmr-and-partial-alignment)
+- [Giant spin, lanthanides and molecular magnets](#giant-spin-lanthanides-and-molecular-magnets)
+- [Tensor visualisation, quantum technology, fundamentals](#tensor-visualisation-quantum-technology-fundamentals)
+- [Exporting NMR and EPR data](#exporting-nmr-and-epr-data)
+
 Paths are relative to the `src/spintropy/` package root. Every simulation
 follows the seven-part shape given in `SKILL.md`; what changes between problem
 classes is the context, the assumptions string, the basis, the pulse sequence,
@@ -49,6 +77,15 @@ chemistry calculation, never from plausibility.
 | `standard_systems` | Data only: shared Gaussian, ORCA, CASTEP, SpinXML inputs |
 | `visualisation` | 3D rendering of shielding, EFG and hyperfine tensors |
 
+## Optimal-control case studies
+
+For deposited BEBOP/BIBOP and universal-rotation waveforms with offset–RF
+maps, use `optimal_control/case_studies/Kobzar_JMR_2004/bebop_bibop_profiles.py`
+and `optimal_control/case_studies/Kobzar_JMR_2012/ur180_profiles.py`. For a
+physical inverse-radius RF distribution, use
+`optimal_control/case_studies/Skinner_JMR_2011/toroid_oc_optim.py` with its
+numerically simulated rectangular-pulse benchmark in the same folder.
+
 ## Liquid-state NMR, one dimension
 
 `nmr_liquids/pa_strychnine.py` is the reference for a real molecule: spin
@@ -91,8 +128,9 @@ States quadrature, and a split into natural-abundance isotopomers.
 # the loop body has to be an importable module-level function, because
 # parfor() pickles it out to the workers; and the statements that RUN have
 # to sit under a __main__ guard, which parfor() refuses to proceed without
-def isotopomer(n, subsystems, bas, parameters, spin_system, sequence, window):
-    subsystem = basis(subsystems[n], bas)  # basis inside the loop
+def isotopomer(subsystem, bas, parameters, spin_system, sequence, window):
+    # basis inside the loop; it writes into the dictionaries it is given, so it gets copies
+    subsystem = basis({**subsystem, 'comp': dict(subsystem['comp']), 'inter': dict(subsystem['inter'])}, bas)
     fid = liquid(subsystem, sequence, parameters, 'nmr')
     fid_pos = apodisation(spin_system, fid['pos'], window)
     fid_neg = apodisation(spin_system, fid['neg'], window)
@@ -106,8 +144,8 @@ if __name__ == '__main__':
     subsystems = dilute(spin_system, '13C')
     spectrum = parfor(
         isotopomer,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hsqc, [['sqcos'], ['sqcos']]),
+        subsystems,  # each isotopomer is an item: a worker is sent the ones it runs, not the list
+        (bas, parameters, spin_system, hsqc, [['sqcos'], ['sqcos']]),
         reduction=operator.add,  # the standard library module, not spintropy.operator
         initial=np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex),
     )
@@ -173,6 +211,28 @@ raised together. `gridfree` takes the same three but no grid, `doublerot`
 handles DOR. Cross polarisation is `cp_powder_static_nh.py` and
 `cp_contact_mas_nh_fplanck.py`; recoupling is `redor_curve.py` and
 `pdsd_simple.py`.
+
+For a direct single-crystal MAS route check, run
+`fundamentals/mas_fplanck_slices.py`. It compares midpoint-sliced
+`rotor_stack` evolution against `singlerot` in Fokker-Planck Liouville
+space while independently refining slice count and rotor rank. The cases
+are phase-sensitive `13C` L+ to Lz transfer under RF and the central
+transition of strongly quadrupolar `27Al` with third-order rotating-frame
+correction. For a positive rotor rate the FP phase delta moves toward
+decreasing phase; start sliced sampling at the negative half-step and
+visit rotor-stack phases in reverse order. The test asserts agreement of
+normalised complex signals and checks that the third-order term is nonzero.
+This is not a test of powder averaging, the complete satellite manifold, or
+optimal-control gradients.
+
+For a powder-average route check, run
+`fundamentals/mas_fplanck_powder.py`. It uses the same weighted
+Lebedev crystallite grid for both routes, averaging rotor start phase
+explicitly in the sliced route and through the uniform FP phase state in
+`singlerot`. Evolve exactly one full period when visiting an entire
+rotor stack; refine FP rank, midpoint slices, and rotor-phase quadrature
+separately. The finite-grid CSA test does not cover quadrupolar powder
+satellites or optimal-control gradients.
 
 ## Quadrupolar nuclei and NQR
 
@@ -265,6 +325,15 @@ resolution; at slower rates consecutive steps reuse a stack element); the
 carrier step must be finer than the narrowest line (0.5 MHz for the 2 MHz wide
 central line).
 
+For Liouville MAS EPR, use `echo_sweep` with `singlerot` in `sphten-liouv`
+or `zeeman-liouv`. The context supplies the rotor-augmented generator and
+relaxation operators; pulses and the interpulse delay propagate directly,
+without a Hamiltonian rotor stack or `parameters['nphases']`.
+`parameters['timestep']` samples only the finite echo detection window.
+Retain `parameters['max_rank']` for Fokker-Planck rotor resolution. With
+`state()` inputs, spin-tensor amplitudes have their own normalisation: compare
+spectral shapes or use `zeeman-liouv` for amplitudes matched to `zeeman-hilb`.
+
 ## DEER
 
 `esr_sol_pulsed/hard_3_pulse_deer_no.py` is the minimal two-label calculation.
@@ -346,8 +415,9 @@ is `1` for normalisation and the real sweep is `parameters['fields']` in tesla,
 alongside `parameters['rates']` in hertz, `parameters['electrons']` and
 `parameters['needs'] = ['zeeman_op']`. The basis carries
 `bas['projections'] = [0]` and permutation symmetry on equivalent protons via
-`bas['sym_spins']`/`bas['sym_group']`, and `sys['disable'] = ['zte']` is
-required because the singlet start state is not the thermal one. For Haberkorn
+`bas['sym_spins']`/`bas['sym_group']`, and ZTE must remain off (do not add
+`'zte'` to `sys['enable']`) because the singlet start state is not the
+thermal one. For Haberkorn
 or Jones-Hore kinetics use `rydmr` with `inter['chem']['rp_theory']`,
 `rp_electrons` and `rp_rates` (Hz) supplied together; the two routes must not
 be mixed. Yield anisotropy uses `powder` with `parameters['sum_up'] = 0`,
@@ -517,6 +587,14 @@ with nonempty state-vector keyholes are refused even when the configured
 optimisation method is `lbfgs` or `rbfgs`. Analytically designed rather than
 optimised pulses are propagated in
 `shaped_pulses/shaped_pulse_gaussian.py` and its chirp, Q5 and SLR siblings.
+Offset-independent adiabaticity inversion pulses (Tannus and Garwood, 1996)
+come from `oia_pulse(npts, dur, bwidth, am_fun)`: an envelope callable that
+maps a 1-D array of `npts` times on `[-1, 1]` to a finite floating-point 1-D
+array that is non-negative and strictly positive at interior samples (zeros
+allowed only at the two ends) in, Eq. 6 frequency sweep out, same output
+format and adiabaticity calibration as `chirp_pulse`; the Table 1 envelopes are
+one-line lambdas in its docstring, and `shaped_pulses/shaped_pulse_oia.py`
+reproduces Figure 1 of the paper.
 In `zeeman-hilb`, the third output of `shaped_pulse_xy` (requested with
 `return_prop=True`) is the one-sided ordered propagator for every method:
 reuse it as `P @ rho @ P.conj().T`, not `P @ rho`; requesting it leaves the
@@ -695,3 +773,41 @@ by hand instead of using a context, and the symmetry and state-space
 restriction files for basis-truncation behaviour.
 `extremes/high_symmetry_1.py` needs tens of cores and over a hundred
 gigabytes; `nmr_stochastic/snmr_strychnine.py` requires a GPU.
+
+## Exporting NMR and EPR data
+
+For native Spintropy outputs, prefer
+`jcamp_nmr(spin_system, parameters, signal, domains, info)` for 1D/2D/3D NMR
+arrays and named quadrature structures, or
+`jcamp_epr(spin_system, parameters, signal, kind, info)` for electron
+acquisitions, processed spectra, returned field sweeps, and ENDOR RF scans. NMR
+domains are in physical F1/F2/F3 order; 2D arrays are [F2,F1], while 3D arrays
+are [F1,F2,F3]. No phase cycling or quadrature recombination is performed.
+Frequency axes use `ft_axis` in Hz; NMR observation frequencies come from
+nuclei and the field. For non-uniform EMR times or custom maps, use
+`jcamp_signal` with explicit axis columns in array dimension order. The
+wrappers' docstrings give the required ownership and method metadata, units,
+and native row scan shapes.
+
+Use `text = jcamp_export(data)` in `interfaces/jcamp/` for JCAMP-DX export.
+The structure its docstring documents supplies ownership, typed blocks,
+metadata, and either explicit traces, general NTUPLES pages, or peaks. Complex
+traces retain separate real/imaginary channels; multidimensional and
+hypercomplex data require explicit page coordinates and component names.
+Multiple datasets become a LINK file. Set `data['filename']` to also write the
+returned text. No FFT, referencing, normalisation, unit conversion, or integer
+quantisation is performed. NMR observation frequency is in MHz; EMR microwave
+frequency is in Hz. The caller supplies the experiment-specific metadata,
+including pulse sequences and quadrature conventions. Tabulated abscissa units
+must match the declared NMR/EMR type; NMR delay text must contain the finite
+real numeric pair `(RD, ID)`. Multiplicity applies only to NMR peaks. Axis
+units and core EMR methods are validated; NMR 5.01 permits `MAGNITUDE` and
+`POWER` alongside `ARBITRARY UNITS`, without applying a transform. Add a PAGE
+variable when replicate identity must be explicit to coordinate-keyed readers.
+
+Supply `.SIMULATION SOURCE` and `.SIMULATION PARAMETERS` as non-empty ASCII
+text (a string, or a list of lines), not numeric arrays.
+
+Complex NMR quadratures use `ARBITRARY UNITS`; magnitude/power data must
+be real and already transformed. NMR assignments may omit heights and method
+comments; widths require a method description.

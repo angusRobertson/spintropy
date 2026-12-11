@@ -91,7 +91,7 @@ def fig_2_tau_and_field_traject():
         # Set the exchange coupling
         electron_zeeman_tensor = g2freq(inter['zeeman']['matrix'][1], sys['magnet'])
         electron_zeeman_iso = np.mean(np.diag(electron_zeeman_tensor))
-        _, gamma_1H = spin('1H')
+        _, gamma_1H, _ = spin('1H')
         proton_zeeman_iso = sys['magnet'] * gamma_1H / (2 * np.pi)
         inter['coupling']['scalar'][1][2] = electron_zeeman_iso + proton_zeeman_iso
 
@@ -103,6 +103,9 @@ def fig_2_tau_and_field_traject():
             # Set correlation time
             locinter = copy.deepcopy(inter)
             locinter['tau_c'] = [tau_c[k]]
+
+            # Enable zero track elimination
+            sys['enable'] = ['zte']
 
             # Spinach housekeeping
             spin_system = create(sys, locinter)

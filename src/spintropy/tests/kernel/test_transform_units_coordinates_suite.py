@@ -139,7 +139,7 @@ def test_transform_units_coordinates_suite():
     )
     gvals = np.array([2.0023193043622, 2.1])
     B = 0.34
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     freq_ref = B * gamma_e * gvals / (2 * np.pi * 2.0023193043622)
     test_close(
         'g2freq proportionality',

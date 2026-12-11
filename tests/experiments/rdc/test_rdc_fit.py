@@ -50,9 +50,9 @@ def test_two_bonds_get_matlabs_basic_solution():
         S = rdc_fit(isotopes, xyz, np.array([10.0, -5.0]))
 
     # fmt: off
-    expected = np.array([[0.0, 0.0, -0.00021380807750804985],
-                         [0.0, 0.0, -0.00010874742700658976],
-                         [-0.00021380807750804985, -0.00010874742700658976, 0.0]])
+    expected = np.array([[0.0, 0.0, -0.00021390692808999546],
+                         [0.0, 0.0, -0.00010866796167224884],
+                         [-0.00021390692808999546, -0.00010866796167224884, 0.0]])
     # fmt: on
     np.testing.assert_allclose(S, expected, rtol=1e-12, atol=1e-18)
 
@@ -67,9 +67,9 @@ def test_parallel_bonds_get_matlabs_basic_solution_and_its_warning():
         S = rdc_fit(isotopes, xyz, np.array([10.0, -5.0, 3.0]))
 
     # fmt: off
-    expected = np.array([[0.0, 0.0, -0.00016961632684291827],
-                         [0.0, 0.0, -0.00016961632684291827],
-                         [-0.00016961632684291827, -0.00016961632684291827, 0.0]])
+    expected = np.array([[0.0, 0.0, -0.00016963424028147852],
+                         [0.0, 0.0, -0.00016963424028147852],
+                         [-0.00016963424028147852, -0.00016963424028147852, 0.0]])
     # fmt: on
     np.testing.assert_allclose(S, expected, rtol=1e-12, atol=1e-18)
 
@@ -132,9 +132,9 @@ def test_four_bonds_get_matlabs_basic_solution_and_reproduce_their_couplings():
         S = rdc_fit([['15N', '1H']] * 4, xyz, rdc)
 
     # fmt: off
-    expected = np.array([[0.00015979721592166357, -7.9719913358371371e-05, -0.0002261825113698318],
-                         [-7.9719913358371371e-05, -0.00021350531981884405, -0.00017542334906633965],
-                         [-0.0002261825113698318, -0.00017542334906633965, 5.3708103897180472e-05]])
+    expected = np.array([[0.00015987109548679153, -7.9756770524480226e-05, -0.00022628708306392042],
+                         [-7.9756770524480226e-05, -0.00021360403042584516, -0.0001755044531122867],
+                         [-0.00022628708306392042, -0.0001755044531122867, 5.3732934939053612e-05]])
     # fmt: on
     np.testing.assert_allclose(S, expected, rtol=1e-11, atol=0)
     back = np.array([xyz2rdc('15N', '1H', pair[0], pair[1], [S, 'saupe']) for pair in xyz], dtype=np.float64).ravel()
@@ -152,9 +152,9 @@ def test_coplanar_bonds_get_matlabs_basic_solution_and_its_warning():
                            [0.0,              1.0,             0.0],
                            [-0.5,             half_root_three, 0.0],
                            [-half_root_three, 0.5,             0.0]])
-    expected = np.array([[-6.1576726322318378e-05, 2.3700893012004289e-05, 0.0],
-                         [2.3700893012004289e-05, 2.0525575440772782e-05, 0.0],
-                         [0.0, 0.0, 4.1051150881545597e-05]])
+    expected = np.array([[-6.1605195289918721e-05, 2.3711850722742679e-05, 0.0],
+                         [2.3711850722742679e-05, 2.0535065096639578e-05, 0.0],
+                         [0.0, 0.0, 4.1070130193279143e-05]])
     # fmt: on
     xyz = [_origin_bond(direction) for direction in directions]
 
@@ -168,7 +168,7 @@ def test_coplanar_bonds_get_matlabs_basic_solution_and_its_warning():
 def test_nearly_parallel_bonds_are_read_at_matlabs_complex_rank_tolerance(delta):
     """The matrix here is complex, and MATLAB's rank tolerance for a complex matrix is ten times the real formula.
 
-    R2025b printed `Rank deficient, rank = 1, tol = 1.802358e-09`, S of about 2e-5, for both separations. The real
+    R2025b printed `Rank deficient, rank = 1, tol =  1.801525e-09.`, S of about 2e-5, for both separations. The real
     formula gives 1.8e-10, below the second pivot, so it reads rank 2 and S of about 1e10 with no warning.
     """
 
@@ -179,15 +179,15 @@ def test_nearly_parallel_bonds_are_read_at_matlabs_complex_rank_tolerance(delta)
         S = rdc_fit([['15N', '1H']] * 2, xyz, np.array([1.0, -2.0]))
 
     assert any('Rank deficient, rank = 1' in str(item.message) for item in caught)
-    assert np.max(np.abs(S)) == pytest.approx(2.0525575440772788e-05, rel=1e-9)
+    assert np.max(np.abs(S)) == pytest.approx(2.0535065096639568e-05, rel=1e-9)
 
 
 @pytest.mark.parametrize(
     ('direction', 'tolerance', 'largest'),
     [
-        ([0.0, 0.0, 1.0], r'2\.954713e-10', 1.2729039033037386e-05),
-        ([1.0, 0.0, 0.0], r'1\.809385e-10', 1.2729039033037391e-05),
-        ([1.0, 1.0, 1.0], r'3\.283014e-10', 4.9606520257683382e-05),
+        ([0.0, 0.0, 1.0], r'2\.953347e-10', 1.2734924090939268e-05),
+        ([1.0, 0.0, 0.0], r'1\.808548e-10', 1.2734924090939261e-05),
+        ([1.0, 1.0, 1.0], r'3\.281497e-10', 4.9629455001089318e-05),
     ],
     ids=['along-z', 'along-x', 'along-a-diagonal'],
 )
@@ -216,19 +216,19 @@ def _nearly_coplanar_bonds(delta: float) -> list[list[np.ndarray]]:
 
 
 def test_a_tall_system_between_the_two_tolerances_takes_the_rank_backslash_reads():
-    """R2025b reads rank 3 at delta=2e-15, and returns the coplanar answer, with `tol = 3.746130e-09`.
+    """R2025b reads rank 3 at delta=2e-15, and returns the coplanar answer, with `tol = 3.744399e-09`.
 
     The last two pivots are near 1e-9, and the largest singular value's own tolerance is 3.7e-10. So a rank test on the
     singular values reads full column rank there and returns a least squares answer of order 1e9.
     """
 
     # fmt: off
-    expected = np.array([[-6.1576726322318378e-05, 2.3700893012004289e-05, 0.0],
-                         [2.3700893012004289e-05, 2.0525575440772782e-05, 0.0],
-                         [0.0, 0.0, 4.1051150881545597e-05]])
+    expected = np.array([[-6.1605195289918721e-05, 2.3711850722742679e-05, 0.0],
+                         [2.3711850722742679e-05, 2.0535065096639578e-05, 0.0],
+                         [0.0, 0.0, 4.1070130193279143e-05]])
     # fmt: on
 
-    with pytest.warns(UserWarning, match=r'Rank deficient, rank = 3, tol = 3\.746130e-09\.'):
+    with pytest.warns(UserWarning, match=r'Rank deficient, rank = 3, tol = 3\.744399e-09\.'):
         S = rdc_fit([['15N', '1H']] * 6, _nearly_coplanar_bonds(2e-15), np.array([1.0, -2.0, 3.0, -4.0, 5.0, -6.0]))
 
     np.testing.assert_allclose(S, expected, rtol=1e-11, atol=1e-18)
@@ -241,7 +241,7 @@ def test_a_tall_system_above_both_tolerances_is_full_rank():
         warnings.simplefilter('error')
         S = rdc_fit([['15N', '1H']] * 6, _nearly_coplanar_bonds(2e-14), np.array([1.0, -2.0, 3.0, -4.0, 5.0, -6.0]))
 
-    assert np.max(np.abs(S)) == pytest.approx(4476954436.5703163, rel=0.2)
+    assert np.max(np.abs(S)) == pytest.approx(4479024281.4356575, rel=0.2)
 
 
 @pytest.mark.parametrize(

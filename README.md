@@ -29,9 +29,9 @@ install.
 ## Requirements
 
 Python **3.11 to 3.14**. Python 3.15 is not supported yet: two dependencies,
-`h5py` and `scikit-image`, have not published builds for it. Runtime
+`h5py` and `scikit-image`, have not released builds for it. Runtime
 dependencies install automatically: `numpy`,
-`scipy`, `matplotlib`, `scikit-image`, `py-ubjson`, `h5py`, `pandas`,
+`scipy`, `matplotlib`, `scikit-image`, `h5py`, `pandas`,
 `openpyxl`, `threadpoolctl`, `jaxtyping`.
 
 GPU support is an opt-in extra so that a CPU-only environment resolves without
@@ -64,7 +64,7 @@ spin_system = create(sys, inter)
 spin_system = basis(spin_system, {'formalism': 'sphten-liouv', 'approximation': 'none'})
 ```
 
-The `src/spintropy/examples/` tree holds 770 worked examples, one per MATLAB
+The `src/spintropy/examples/` tree holds 772 worked examples, one per MATLAB
 original, covering liquid- and solid-state NMR, EPR, DNP, MRI, optimal control,
 singlet states and more. Upstream Spinach has since withdrawn one of those
 originals.
@@ -132,13 +132,20 @@ The port is 1:1 by design: `kernel/create.m` becomes `kernel/create.py`, one
 function per file, same basename. Each module's docstring names the authors of
 the MATLAB function it was translated from.
 
-**Coverage is complete: 1681 MATLAB sources, 0 unported.** That is a statement
+**Coverage is complete: 1698 MATLAB sources, 0 unported.** That is a statement
 about coverage and nothing more — every `.m` in scope has a Python counterpart
 at its mirrored path, and an inventory check fails if one does not.
 
 **It is not a statement that the two agree.** Agreement is a separate, harder
 question, measured by running both implementations across the example corpus
-and comparing declared outputs in graded bands. A manuscript is in preparation that demonstrates parity between the two codebases.
+and comparing declared outputs in graded bands. The comparison is reported in
+"Spintropy: spin dynamics simulation in Python" (preprint, ChemRxiv):
+[doi:10.26434/chemrxiv.15013739/v1](https://doi.org/10.26434/chemrxiv.15013739/v1).
+What each side returned in it, the arrays, the figures and the terminal output,
+is in a Zenodo record:
+[doi:10.5281/zenodo.24943200](https://doi.org/10.5281/zenodo.24943200).
+
+The published capture corresponds to Spintropy 2.13.0: its record cites this package at commit [`c66e176`](https://github.com/angusRobertson/spintropy/commit/c66e176044638ae243b513ba217188920aa2adc6), one commit after the tag `v2.13.0` with the same library code, and the harness that ran it, [spintropy-capture](https://github.com/angusRobertson/spintropy-capture), at commit [`4c42682`](https://github.com/angusRobertson/spintropy-capture/commit/4c426822c5f2acaf934008441a9ff6ac2a473a46).
 
 The current state of the port is published beside this file. These pages are
 generated automatically from the validation tables each time the repository is

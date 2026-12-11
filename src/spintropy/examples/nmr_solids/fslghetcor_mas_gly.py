@@ -50,8 +50,10 @@ def fslghetcor_mas_gly():
     # Ignore interactions below 200 Hz
     sys['tols'] = {'inter_cutoff': 2 * np.pi * 200}
 
-    # Use GPU arithmetic
-    # sys['enable'] = ['gpu']
+    # Enable zero track elimination, with optional GPU arithmetic
+    sys['enable'] = ['zte']
+
+    # sys['enable'] = ['zte', 'gpu']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

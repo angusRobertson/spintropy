@@ -83,7 +83,7 @@ def r1csa2tauc(
         R1, del_sq, B0 = np.float64(R1), np.float64(del_sq), np.float64(B0)
 
     # Get the Zeeman frequency
-    _multipl, gamma = spin(isotope)
+    _multipl, gamma, _ = spin(isotope)
     omega = -B0 * gamma
 
     # Solve the quadratic equation, larger root first to avoid cancellation

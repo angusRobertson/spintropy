@@ -37,7 +37,7 @@ import pytest
 import scipy.sparse as sps
 
 from spintropy.demodata import demodata_path
-from spintropy import basis, clean_up, create, gissmo2spinach, relaxation, unit_oper, unit_state
+from spintropy import basis, clean_up, create, gissmo2spinach, relaxation, spin, unit_oper, unit_state
 
 gissmo_module = importlib.import_module('spintropy.interfaces.gissmo.gissmo2spinach')
 
@@ -404,8 +404,9 @@ def test_magnet_line_width_and_relaxation_fields(imported, name):
     """The non-spin-indexed outputs, which the subsystem selection must not touch."""
     sys_, inter = imported[name]
 
-    # <field_strength> is 600.01 MHz in all three files -> 14.0921919 T.
-    assert sys_['magnet'] == pytest.approx(14.0921919495, rel=1e-10)
+    # <field_strength> is 600.01 MHz in all three files: the field at which that is the proton's Larmor frequency
+    _, gamma_1h, _ = spin('1H')
+    assert sys_['magnet'] == pytest.approx(2 * np.pi * 600.01e6 / gamma_1h, rel=1e-10)
 
     # <lw> is 1 Hz in all three files -> pi rad/s.
     assert inter['damp_rate'] == pytest.approx(3.1415926536, rel=1e-10)

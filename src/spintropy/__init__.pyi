@@ -22,7 +22,6 @@ from spintropy.kernel.utilities.citations import Citations as Citations
 from spintropy.kernel.states.deut_pair_levels import DeutPairOutputs as DeutPairOutputs
 from spintropy.kernel.optimcon.output_levels import DistortionOutputs as DistortionOutputs
 from spintropy.kernel.optimcon.output_levels import GrapeOutputs as GrapeOutputs
-from spintropy.kernel.spin import ISOTOPE_DATA as ISOTOPE_DATA
 from spintropy.kernel.overloads.opium.opium import Opium as Opium
 from spintropy.kernel.utilities.parallel import ParforGuardError as ParforGuardError
 from spintropy.kernel.utilities.parallel import ParforLambdaError as ParforLambdaError
@@ -77,6 +76,7 @@ from spintropy.kernel.optimcon.bracketing import bracketing as bracketing
 from spintropy.interfaces.gaussian.brokensymm import brokensymm as brokensymm
 from spintropy.kernel.pulses.bruker_write import bruker_write as bruker_write
 from spintropy.kernel.optimcon.bss_ops import bss_ops as bss_ops
+from spintropy.etc.build_isotopes import build_isotopes as build_isotopes
 from spintropy.kernel.plotting.bwr_cmap import bwr_cmap as bwr_cmap
 from spintropy.interfaces.castep.c2spinach import c2spinach as c2spinach
 from spintropy.kernel.cache.cacheman import cacheman as cacheman
@@ -249,6 +249,7 @@ from spintropy.etc.forum import forum as forum
 from spintropy.kernel.states.four_spin_states import four_spin_states as four_spin_states
 from spintropy.kernel.derivatives.fourdif import fourdif as fourdif
 from spintropy.kernel.derivatives.fourlap import fourlap as fourlap
+from spintropy.kernel.derivatives.fourlap_poly import fourlap_poly as fourlap_poly
 from spintropy.kernel.utilities.fpl2phan import fpl2phan as fpl2phan
 from spintropy.kernel.utilities.fpl2rho import fpl2rho as fpl2rho
 from spintropy.kernel.conventions.transforms.frac2cart import frac2cart as frac2cart
@@ -365,7 +366,11 @@ from spintropy.kernel.cache.ist_product_table import ist_product_table as ist_pr
 from spintropy.kernel.utilities.istraceless import istraceless as istraceless
 from spintropy.kernel.utilities.isworkernode import isworkernode as isworkernode
 from spintropy.kernel.utilities.jacobianest import jacobianest as jacobianest
-from spintropy.interfaces.jsonlab_1_5.jsonopt import jsonopt as jsonopt
+from spintropy.interfaces.jcamp.jcamp_epr import jcamp_epr as jcamp_epr
+from spintropy.interfaces.jcamp.jcamp_export import jcamp_export as jcamp_export
+from spintropy.interfaces.jcamp.jcamp_grid import jcamp_grid as jcamp_grid
+from spintropy.interfaces.jcamp.jcamp_nmr import jcamp_nmr as jcamp_nmr
+from spintropy.interfaces.jcamp.jcamp_signal import jcamp_signal as jcamp_signal
 from spintropy.interfaces.gaussian.karplus_fit import karplus_fit as karplus_fit
 from spintropy.kernel.plotting.kbox import kbox as kbox
 from spintropy.kernel.plotting.kcolourbar import kcolourbar as kcolourbar
@@ -407,8 +412,6 @@ from spintropy.matlab.lit_patch import lit_patch as lit_patch
 from spintropy.kernel.indexing.lm2lin import lm2lin as lm2lin
 from spintropy.kernel.indexing.lmn2lin import lmn2lin as lmn2lin
 from spintropy.kernel.utilities.load_vstore import load_vstore as load_vstore
-from spintropy.interfaces.jsonlab_1_5.loadjson import loadjson as loadjson
-from spintropy.interfaces.jsonlab_1_5.loadubjson import loadubjson as loadubjson
 from spintropy.kernel.utilities.logfactorial import logfactorial as logfactorial
 from spintropy.etc.textbook.lorentz import lorentz as lorentz
 from spintropy.kernel.line_shapes.lorentzcon import lorentzcon as lorentzcon
@@ -427,7 +430,6 @@ from spintropy.kernel.conventions.transforms.mat2sphten import mat2sphten as mat
 from spintropy.matlab.matload import matload as matload
 from spintropy.kernel.utilities.md5_hash import md5_hash as md5_hash
 from spintropy.kernel.utilities.merge_inp import merge_inp as merge_inp
-from spintropy.interfaces.jsonlab_1_5.mergestruct import mergestruct as mergestruct
 from spintropy.interfaces.comsol.mesh_crop import mesh_crop as mesh_crop
 from spintropy.interfaces.comsol.mesh_inact import mesh_inact as mesh_inact
 from spintropy.interfaces.comsol.mesh_plot import mesh_plot as mesh_plot
@@ -466,6 +468,7 @@ from spintropy.kernel.utilities.nutation_dist import nutation_dist as nutation_d
 from spintropy.kernel.optimcon.objeval import objeval as objeval
 from spintropy.interfaces.orca.ocparse import ocparse as ocparse
 from spintropy.kernel.utilities.offsetof import offsetof as offsetof
+from spintropy.kernel.pulses.oia_pulse import oia_pulse as oia_pulse
 from spintropy.kernel.grids.one_vcell_solidangle import one_vcell_solidangle as one_vcell_solidangle
 from spintropy.experiments.esr_dipolar.oopeseem import oopeseem as oopeseem
 from spintropy.interfaces.orca.oparse import oparse as oparse
@@ -589,12 +592,9 @@ from spintropy.kernel.utilities.rspt_eig import rspt_eig as rspt_eig
 from spintropy.kernel.utilities.rwalk import rwalk as rwalk
 from spintropy.experiments.spin_chem.rydmr import rydmr as rydmr
 from spintropy.experiments.spin_chem.rydmr_exp import rydmr_exp as rydmr_exp
-from spintropy.interfaces.mestrenova.s2json import s2json as s2json
 from spintropy.experiments.singlets.s2m import s2m as s2m
 from spintropy.experiments.sat_rec import sat_rec as sat_rec
 from spintropy.kernel.utilities.save_vstore import save_vstore as save_vstore
-from spintropy.interfaces.jsonlab_1_5.savejson import savejson as savejson
-from spintropy.interfaces.jsonlab_1_5.saveubjson import saveubjson as saveubjson
 from spintropy.kernel.pulses.sawtooth import sawtooth as sawtooth
 from spintropy.kernel.plotting.scale_figure import scale_figure as scale_figure
 from spintropy.kernel.utilities.scomponents import scomponents as scomponents
@@ -659,7 +659,6 @@ from spintropy.kernel.step import step as step
 from spintropy.kernel.conventions.transforms.stev2sph import stev2sph as stev2sph
 from spintropy.kernel.operators.stevens import stevens as stevens
 from spintropy.kernel.utilities.stitch import stitch as stitch
-from spintropy.interfaces.jsonlab_1_5.struct2jdata import struct2jdata as struct2jdata
 from spintropy.etc.molecules.strychnine import strychnine as strychnine
 from spintropy.kernel.summaries.summary_basis import summary_basis as summary_basis
 from spintropy.kernel.summaries.summary_basis_opts import summary_basis_opts as summary_basis_opts
@@ -710,7 +709,6 @@ from spintropy.kernel.states.unit_state import unit_state as unit_state
 from spintropy.kernel.utilities.v2fplanck import v2fplanck as v2fplanck
 from spintropy.interfaces.v2spinach import v2spinach as v2spinach
 from spintropy.kernel.utilities.validate_sym import validate_sym as validate_sym
-from spintropy.interfaces.jsonlab_1_5.varargin2struct import varargin2struct as varargin2struct
 from spintropy.kernel.grids.vcell_solidangle import vcell_solidangle as vcell_solidangle
 from spintropy.kernel.pulses.vg_pulse import vg_pulse as vg_pulse
 from spintropy.kernel.eigenfields.voitlander import voitlander as voitlander

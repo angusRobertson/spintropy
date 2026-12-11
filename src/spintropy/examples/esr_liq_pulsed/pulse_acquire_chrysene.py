@@ -70,6 +70,9 @@ def pulse_acquire_chrysene():
     bas['sym_spins'] = [[0, 6], [1, 7], [2, 8], [3, 9], [4, 10], [5, 11]]
     bas['sym_group'] = ['S2', 'S2', 'S2', 'S2', 'S2', 'S2']
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

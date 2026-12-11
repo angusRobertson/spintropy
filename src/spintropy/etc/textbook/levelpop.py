@@ -87,7 +87,7 @@ def levelpop(
     k_bol = 1.380649e-23
 
     # Get the spin data
-    multipl, mg_ratio = spin(isotope)
+    multipl, mg_ratio, _ = spin(isotope)
 
     # Get Pauli matrices
     S = pauli(multipl)

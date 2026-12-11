@@ -179,7 +179,7 @@ def _normalised(vector) -> np.ndarray:
 def _one_proton_system() -> dict:
     """The features_bss.m spin system: a single proton with a 1 MHz Larmor frequency."""
 
-    # Larmor frequency of 1 MHz, spin() returns (multiplicity, gamma)
+    # Larmor frequency of 1 MHz, spin() returns (multiplicity, gamma, data)
     sys_dict = {'magnet': 2 * np.pi * 1e6 / spin('1H')[1], 'isotopes': ['1H'], 'output': 'hush'}
 
     # Spinach housekeeping

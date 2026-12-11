@@ -1,5 +1,21 @@
 # Spintropy input specification
 
+## Contents
+
+- [The `sys` structure](#the-sys-structure)
+- [Isotope naming](#isotope-naming)
+- [Zeeman interactions](#zeeman-interactions)
+- [Couplings](#couplings)
+- [Coordinates, dipolar couplings, periodic boundaries](#coordinates-dipolar-couplings-periodic-boundaries)
+- [Magnetic susceptibility and paramagnetic shifts](#magnetic-susceptibility-and-paramagnetic-shifts)
+- [Giant spin (ligand field) terms](#giant-spin-ligand-field-terms)
+- [Chemistry and kinetics](#chemistry-and-kinetics)
+- [Partial ordering, temperature and relaxation inputs](#partial-ordering-temperature-and-relaxation-inputs)
+- [The `bas` structure](#the-bas-structure)
+- [Unit conversions on the way in](#unit-conversions-on-the-way-in)
+- [Importing from quantum chemistry](#importing-from-quantum-chemistry)
+- [Importing structures and databases](#importing-structures-and-databases)
+
 Everything a simulation knows about physics enters through two structures,
 `sys` and `inter`, which are consumed by `create`, and one structure, `bas`,
 consumed by `basis`. There are no defaults for physical quantities: a missing
@@ -34,14 +50,14 @@ left.
 | `sys['parallel']` | list `[profile, n]`: a string and a positive whole number | Width of the process pool that `parfor` starts at the first parallel loop: `n` workers, never more than the CPUs the process may run on. Without it the pool is as wide as those CPUs. `poolsize()` reports that width, and what is sized by the pool follows it: `parfor`, the column blocks of `evolution` and the ensemble blocks of `optimcon`; the threads this process runs for itself are still sized by its CPUs. `create` sets the width only while no pool is running; once one is, every later `create` re-uses it whatever it asks for, and says so. So while no pool is running each `create` sets the width again, and one without `sys['parallel']` sets it back to the CPUs. `'local'` is taken as `'processes'`; any other profile is reported and replaced by the process pool. `n = 1` runs parallel loops serially in this process. `create` records the width in `spin_system['sys']['parallel']`. |
 | `sys['parprops']` | accepted and discarded | No counterpart: the process pool has no additional properties to set, and `create` strips the field without reading it. |
 
-Legal `sys['disable']` entries, anything else being an error: `'zte'`
-(unpopulated-state elimination), `'pt'` (non-interacting subspace detection),
-`'symmetry'`, `'krylov'`, `'clean-up'`, `'hygiene'` (start-up health checks),
-`'dss'`, `'expv'`, `'trajlevel'`, `'merge'`, `'colorbar'`, `'asyredf'`. Legal
-`sys['enable']` entries: `'gpu'`, `'op_cache'`, `'ham_cache'`, `'prop_cache'`,
-`'greedy'`, `'paranoia'` (tight tolerances), `'cowboy'` (loose
-tolerances), `'polyadic'`, `'sodd'` (spin-orbit corrections to dipolar
-couplings), `'dafuq'`. With `'polyadic'` enabled, `v2fplanck` supports
+Legal `sys['disable']` entries, anything else being an error: `'pt'`
+(non-interacting subspace detection), `'symmetry'`, `'krylov'`, `'clean-up'`,
+`'hygiene'` (start-up health checks), `'dss'`, `'expv'`, `'trajlevel'`,
+`'merge'`, `'colorbar'`, `'asyredf'`. Legal `sys['enable']` entries: `'zte'`
+(zero track elimination, off by default), `'gpu'`, `'op_cache'`,
+`'ham_cache'`, `'prop_cache'`, `'greedy'`, `'paranoia'` (tight tolerances),
+`'cowboy'` (loose tolerances), `'polyadic'`, `'sodd'` (spin-orbit corrections
+to dipolar couplings), `'dafuq'`. With `'polyadic'` enabled, `v2fplanck` supports
 scalar and voxel-wise velocities; spin-space Kronecker extension preserves
 prefactors by nesting affixed polyadics.
 
@@ -62,11 +78,38 @@ multiplicity and the magnetogyric ratio in rad/(s·tesla).
 | Specification | Particle |
 |---|---|
 | `'1H'`, `'13C'`, `'15N'`, `'195Pt'`, ... | Nucleus: mass number followed by element symbol. |
-| `'E'` | Electron, multiplicity 2. |
+| `'E'`, `'E+'` | Electron and positron, multiplicity 2. |
 | `'E4'`, `'E16'` | High-spin electron; the integer is the **multiplicity**, so `'E4'` is S=3/2 and `'E16'` is S=15/2. |
 | `'G'` | Ghost spin, gamma=0 and multiplicity 1; a placeholder that carries coordinates but no magnetism. |
-| `'N'`, `'M'` | Neutron, muon. |
+| `'N'`, `'antiN'`, `'M'`, `'M+'` | Neutron, antineutron, negative and positive muons. |
+| `'anti1H'` | Antiproton; `'1H'` remains the proton row. |
+| `'Lambda'`, `'Sigma+'`, `'Sigma-'`, `'Xi0'`, `'Xi-'`, `'Omega-'` | Static-moment hyperons; `anti`-prefixed keys name their CPT-qualified counterparts. |
+| `'99Tc_m'`, `'180Ta_m'`, ... | Distinct evaluated nuclear states, not unqualified ground-state aliases. |
 | `'C#'`, `'V#'`, `'T#'` | Cavity mode, phonon mode, transmon; the integer is the number of levels, and gamma is zero for all three. |
+
+The fixed signature is `multiplicity, gamma, data = spin(name, compute_data=True)`.
+The first two keep their meaning and order, and a caller that unpacked two names
+must now unpack three; `data` is `None` unless `compute_data=True` is passed.
+The third output is a sourced metadata row;
+`_, _, isotopes = spin('table', compute_data=True)` exposes all physical rows,
+including unknown or tentative properties that are not usable as confirmed
+simulation inputs. Missing moments/spins raise a data-unavailable error, never
+fabricated zeros. Abundance is a fraction, quadrupole moment is in barns, and
+half-life is in seconds; metadata does not automatically apply abundance
+weights or radioactive decay. Interval-only abundance has no invented midpoint.
+The editable literature TSV, `etc/isotopes.tsv`, is documented in
+`etc/isotopes_sources.md`, upstream's text, which names MATLAB's MAT payload;
+`build_isotopes()` writes this port's payload, `etc/isotopes.npz`, from the
+TSV. The runtime table loads once per process, and a new Python session loads
+an updated payload. Natural tantalum-180 is the `180Ta_m` isomer, not the
+short-lived `180Ta` ground state. Antiparticle values under CPT are explicitly
+qualified, not independent measurements. Spin below one forbids a
+spectroscopic quadrupole moment; higher-spin missing values, including Omega,
+remain unknown rather than zero. Nuclear states with adopted half-lives below
+one second (values, estimates, or upper limits) are excluded; stable nuclei,
+exactly one second, unknown lifetimes, unresolved lower limits, and magnetic
+particles are retained. Alternative environmental lifetimes do not override
+this cutoff.
 
 `iselectron` and `isnucleus` test a specification string. `isoswap(sys, inter,
 spins, new_iso)` performs isotope replacement and rescales all interactions
@@ -433,7 +476,14 @@ Karplus curves and literature values and CSAs from local geometry.
 from a multi-molecule PDB; `options['noshift']` is `'keep'` (unassigned atoms
 placed between -1 and 0 ppm) or `'delete'`; `options['deuterate']` is a list
 of PDB identifiers, or `'non-Me'`; `options['nh_csa']` selects the peptide bond
-CSA set, `'bax'`, `'tcb'` (default) or `'pol'`. Outputs include `sys['labels']`
+CSA set, `'bax'`, `'tcb'` (default without a CSA file) or `'pol'`.
+`options['csa_file']` imports canonical AFNMR traceless tensors in ppm (five
+comment lines, then atom header `serial name resname resnum` and three
+matrix rows per atom). Every retained atom must match its PDB serial and
+labels. Full Gaussian-row matrices are preserved, and BMRB scalar shifts
+are unchanged. With a file, only an explicitly supplied `nh_csa` triggers
+guessing: it warns and overwrites available amide N/H tensors, keeping
+other imported anisotropies. Outputs include `sys['labels']`
 with IUPAC atom labels, `inter['coordinates']` in angstrom,
 `inter['zeeman']['scalar']` and `inter['zeeman']['matrix']` in ppm,
 `inter['coupling']['scalar']` in Hz, and `aux` with residue numbers and types.

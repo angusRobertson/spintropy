@@ -41,13 +41,24 @@ The claims pinned here:
   and the caller's object is not assumed in place. The call comes after
   `grumble`, as in the `.m`.
 
+- **The rank is checked as `rotor_stack.m` checks it.** Its grumble admits a
+  real numeric whole number that is not negative, of any numeric class, so a
+  whole-number double such as `(33-1)/2` passes. It refuses a fraction, a
+  negative number, NaN, an infinity, a logical, a character and a complex number
+  with `parameters.max_rank must be a positive real integer.`, the words the port
+  gives, and an empty or a longer array with MATLAB's own operator error, where
+  the port gives the same refusal. Each case here is one MATLAB R2025b answered
+  on the Spinach version ported (2026-11-27), called with no orientation, so that
+  an admitted rank stops at the next check. A whole-number float then gives the
+  stack and the phases its integer gives.
+
 The synthetic operands keep `wigner`, `fourdif` and `clean_up` real -- they are
 microseconds at this size -- and replace only `rotframe`, which needs a full
 `spin_system` the corpus never builds for this call.
 
-Coverage: the `parfor` motif and the `assume()` call. Of `rotor_stack`'s `_grumble`, only its
-first refusal (the missing `axis`) is made to fire here, by the test that pins it ahead of `assume()`.
-Its other refusals and the physics of the Wigner composition are unverified here; the corpus examples
+Coverage: the `parfor` motif, the `assume()` call and the rank check. Of `rotor_stack`'s `_grumble`'s
+other refusals, only the missing `axis` is made to fire here, by the test that pins it ahead of `assume()`.
+The rest of them and the physics of the Wigner composition are unverified here; the corpus examples
 `dnp_solids/{solid_effect,cross_effect}_mas_{enlev,dynam}.py` and
 `dnp_solids/steady_state/mas_dnp/*_mas_steady.py` are what exercise those.
 """
@@ -136,7 +147,7 @@ def _operands(flavour, masframe='magnet', rframes=()):
     parameters = {'orientation': [0.3, 0.7, 1.1], 'masframe': masframe, 'rframes': list(rframes)}
     rotor_phi, rotor_theta_sph, _ = _cart2sph(AXIS[0], AXIS[1], AXIS[2])
     rotor_theta = np.pi / 2 - rotor_theta_sph
-    rotor_phases, _ = fourdif(NITEMS, 1)
+    rotor_phases, _ = fourdif({'sys': {'enable': []}}, NITEMS, 1)
 
     return H, Q, C, spin_system, parameters, rotor_phi, rotor_theta, rotor_phases
 
@@ -413,6 +424,30 @@ class TestRotorStackEndToEnd:
         for n in range(1, NITEMS):
             assert not np.array_equal(_dense_of(blocks[0]), _dense_of(blocks[n]))
 
+    def test_the_rotor_phases_are_asked_of_the_spin_system_and_need_no_matrix(self, monkeypatch):
+        """fourdif is handed the assumed spin system and asked for the grid alone, with 'polyadic' on or off."""
+        import spintropy.kernel.utilities.rotor_stack as rotor_stack_module
+
+        requests = []
+        real_fourdif = rotor_stack_module.fourdif
+
+        def recording_fourdif(spin_system, points, order, **kwargs):
+            requests.append((list(spin_system['sys']['enable']), points, order, kwargs))
+            return real_fourdif(spin_system, points, order, **kwargs)
+
+        monkeypatch.setattr(rotor_stack_module, 'fourdif', recording_fourdif)
+        plain = _real_spin_system()
+        polyadic = _real_spin_system()
+        polyadic['sys']['enable'] = ['polyadic']
+        plain_blocks, plain_phases = rotor_stack(plain, _real_parameters(), 'esr')
+        polyadic_blocks, polyadic_phases = rotor_stack(polyadic, _real_parameters(), 'esr')
+
+        assert requests == [([], NITEMS, 1, {'compute_dm': False}), (['polyadic'], NITEMS, 1, {'compute_dm': False})]
+        assert np.array_equal(polyadic_phases, plain_phases)
+        assert np.array_equal(plain_phases, 2 * np.pi * np.arange(NITEMS) / NITEMS)
+        for polyadic_block, plain_block in zip(polyadic_blocks, plain_blocks):
+            assert np.array_equal(_dense_of(polyadic_block), _dense_of(plain_block))
+
     def test_the_caller_parameters_are_not_written_through(self):
         """rotor_stack.m takes parameters by value; `rotor_stack` must not write back."""
         parameters = _real_parameters()
@@ -486,3 +521,85 @@ class TestTheRequestedAssumptionsReachTheFrames:
 
         with pytest.raises(ValueError, match=r"^parameters\['axis'\] subfield must be present\.$"):
             rotor_stack(spin_system, {}, 'bogus')
+
+
+# The ranks rotor_stack.m's grumble admits, as MATLAB R2025b answered on the Spinach version ported (2026-11-27):
+# 16, 16.0, 0, -0, int32(16), uint8(16), single(16) and 1e20, each a whole number of a numeric class
+ADMITTED_RANKS = [16, 16.0, 0, -0.0, np.int32(16), np.uint8(16), np.float32(16), np.int64(16), np.float64(16), 1e20]
+
+# The ranks it refuses with its own message: 16.5, -1, single(16.5), true, false, 'a', complex(16,0), NaN, Inf, -Inf
+REFUSED_RANKS = [16.5, -1, np.float32(16.5), True, False, np.True_, 'a', complex(16, 0), np.nan, np.inf, -np.inf]
+
+# A list or an array: MATLAB refuses [] and [16 16] with its own operator error, and has no one-element array apart
+# from its scalar
+ARRAY_RANKS = [[], [16, 16], [16], np.array([16, 16]), np.array([16]), np.array(16.0)]
+
+# The two messages the check and the next one give
+RANK_REFUSAL = r"^parameters\['max_rank'\] must be a positive real integer\.$"
+NEXT_CHECK = r"^initial orientation must be specified in parameters\['orientation'\] variable\.$"
+
+
+def _rank_only(max_rank):
+    """Everything grumble reads before the rank, and the rank; no orientation, so an admitted rank stops there."""
+    spin_system = {'comp': {'isotopes': ['13C']}}
+    parameters = {'axis': AXIS.copy(), 'offset': 0, 'spins': ['13C'], 'max_rank': max_rank}
+    return spin_system, parameters
+
+
+class TestTheRankIsCheckedAsTheMDoes:
+    """rotor_stack.m admits a real numeric whole number that is not negative; the port refuses the rest in its words."""
+
+    @pytest.mark.parametrize('max_rank', ADMITTED_RANKS, ids=repr)
+    def test_an_admitted_rank_reaches_the_next_check(self, max_rank):
+        spin_system, parameters = _rank_only(max_rank)
+        with pytest.raises(ValueError, match=NEXT_CHECK):
+            rotor_stack(spin_system, parameters, 'labframe')
+
+    @pytest.mark.parametrize('max_rank', REFUSED_RANKS, ids=repr)
+    def test_a_refused_rank_stops_with_the_ms_message(self, max_rank):
+        spin_system, parameters = _rank_only(max_rank)
+        with pytest.raises(ValueError, match=RANK_REFUSAL):
+            rotor_stack(spin_system, parameters, 'labframe')
+
+    @pytest.mark.parametrize('max_rank', ARRAY_RANKS, ids=repr)
+    def test_a_list_or_an_array_is_refused_with_the_same_message(self, max_rank):
+        spin_system, parameters = _rank_only(max_rank)
+        with pytest.raises(ValueError, match=RANK_REFUSAL):
+            rotor_stack(spin_system, parameters, 'labframe')
+
+    @pytest.mark.parametrize('whole_float', [float(MAX_RANK), np.float64(MAX_RANK), np.float32(MAX_RANK)], ids=repr)
+    def test_a_whole_number_float_gives_what_its_integer_gives(self, monkeypatch, whole_float):
+        """mas_fplanck_powder.m and mas_fplanck_slices.m hand the stack (N-1)/2, a double."""
+        # One path for both calls, so that the rank is all that differs
+        monkeypatch.setenv('SPINTROPY_SERIAL', '1')
+        spin_system = _real_spin_system()
+        integer_blocks, integer_phases = rotor_stack(spin_system, _real_parameters(), 'esr')
+        parameters = _real_parameters()
+        parameters['max_rank'] = whole_float
+        float_blocks, float_phases = rotor_stack(spin_system, parameters, 'esr')
+
+        assert len(float_blocks) == len(integer_blocks) == NITEMS
+        assert np.array_equal(float_phases, integer_phases)
+        for float_block, integer_block in zip(float_blocks, integer_blocks):
+            assert np.array_equal(_dense_of(float_block), _dense_of(integer_block))
+
+        # The caller's float is left where it was
+        assert parameters['max_rank'] is whole_float
+
+
+@pytest.mark.parametrize('slice_count', [5, np.int64(5)], ids=repr)
+def test_the_examples_divided_rank_gives_the_ms_phase_grid(monkeypatch, slice_count):
+    """(slice_count-1)/2, as mas_fplanck_powder.m divides it, gives slice_count blocks on fourdif.m's grid.
+
+    fourdif.m's grid is x=2*pi*(0:N-1)'/N, and rotor_stack.m asks it for N=2*max_rank+1 points, so a
+    rank of 2.0 must give the five phases 2*pi*k/5, written out here from the .m, and five blocks.
+    """
+    monkeypatch.setenv('SPINTROPY_SERIAL', '1')
+    parameters = _real_parameters()
+    parameters['max_rank'] = (slice_count - 1) / 2
+    assert isinstance(parameters['max_rank'], float)
+
+    blocks, rotor_phases = rotor_stack(_real_spin_system(), parameters, 'esr')
+
+    assert len(blocks) == 5
+    np.testing.assert_allclose(np.ravel(rotor_phases), 2 * np.pi * np.arange(5) / 5, rtol=0, atol=1e-15)

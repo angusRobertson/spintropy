@@ -694,3 +694,114 @@ def test_the_failing_protein_call_completes_far_below_its_dense_block():
     # MATLAB passes L and rho by value
     np.testing.assert_array_equal(L.data, L_data_before)
     np.testing.assert_array_equal(rho.data, rho_data_before)
+
+
+# ---------------------------------------------------- a polyadic Liouvillian --
+# A polyadic generator is never opened: the wipe is a diagonal projector applied from both sides, and the answer
+# is still a polyadic. The reference is the same wipe on the matrix the polyadic stands for.
+
+
+def _fokker_planck_polyadic(spc_dim: int, spn_dim: int, implicit: bool):
+    """A rotor-like generator over spc_dim points: block-diagonal spin parts plus a spatial derivative.
+
+    Returns the polyadic and the dense matrix it stands for. With implicit set, the derivative is applied by FFT
+    and the polyadic has no matrix of its own.
+    """
+    from spintropy import Opium, Polyadic, fourdif
+
+    rng = np.random.default_rng(20261126)
+    spin_part = rng.normal(size=(spn_dim, spn_dim)) + 1j * rng.normal(size=(spn_dim, spn_dim))
+    weights = np.diag(np.cos(np.arange(1, spc_dim + 1)))
+    _, derivative_matrix = fourdif({'sys': {'enable': []}}, spc_dim, 1)
+    _, derivative = fourdif({'sys': {'enable': ['polyadic'] if implicit else []}}, spc_dim, 1)
+    polyadic = Polyadic([[sps.csc_matrix(weights), sps.csc_matrix(spin_part)]]) + 1j * Polyadic(
+        [[derivative, Opium(spn_dim, 1)]]
+    )
+    dense = np.kron(weights, spin_part) + 1j * np.kron(derivative_matrix, np.eye(spn_dim))
+    return polyadic, dense
+
+
+def _three_spin_system_without_clean_up() -> dict[str, Any]:
+    """The three-spin object with clean-up off, so that rounding each core is not rounding their product."""
+    spin_system = _three_spin_system()
+    spin_system['sys']['disable'] = ['clean-up']
+    return spin_system
+
+
+def _two_spin_zeeman_system() -> dict[str, Any]:
+    """A hand-built proton and carbon in zeeman-liouv: sixteen states, two by two, clean-up off."""
+    return {
+        'sys': {'output': 'hush', 'disable': ['clean-up']},
+        'bas': {'formalism': 'zeeman-liouv', 'basis': sps.eye(16, format='csc')},
+        'comp': {'nspins': 2, 'isotopes': ['1H', '13C'], 'mults': [2, 2]},
+        'tols': {'liouv_zero': 1e-10, 'small_matrix': 200, 'dense_matrix': 0.15},
+    }
+
+
+def _complex_columns(dimension: int) -> np.ndarray:
+    ramp = np.arange(1, 2 * dimension + 1)
+    return (np.sin(ramp) + 1j * np.cos(ramp)).reshape(dimension, 2, order='F')
+
+
+@pytest.mark.parametrize('implicit', [False, True], ids=['numeric-cores', 'action-only'])
+@pytest.mark.parametrize('spins', [['13C'], ['1H', '15N'], [2]])
+def test_a_polyadic_liouvillian_is_wiped_without_being_opened(implicit, spins):
+    """sphten-liouv: the decoupled polyadic acts as the decoupled matrix, and stays a polyadic."""
+    from spintropy import Polyadic
+
+    spin_system = _three_spin_system_without_clean_up()
+    polyadic, dense = _fokker_planck_polyadic(5, 64, implicit)
+    rho = np.tile(_RHO, (5, 1))
+
+    L_dec, rho_dec = decouple(spin_system, polyadic, rho, spins)
+    L_ref, rho_ref = decouple(spin_system, dense, rho, spins)
+
+    assert isinstance(L_dec, Polyadic)
+    assert L_dec.shape == (320, 320)
+    columns = _complex_columns(320)
+    reference = _dense(L_ref) @ columns
+    np.testing.assert_allclose(L_dec @ columns, reference, rtol=0, atol=1e-12 * np.abs(reference).max())
+    np.testing.assert_array_equal(_dense(rho_dec), _dense(rho_ref))
+
+    # The wiped rows and columns carry nothing
+    isotopes = spin_system['comp']['isotopes']
+    spin_numbers = [isotopes.index(spin) if isinstance(spin, str) else spin for spin in spins]
+    wiped = np.tile(np.any(_BASIS[:, spin_numbers] != 0, axis=1), 5)
+    assert np.abs((L_dec @ columns)[wiped, :]).max() == 0.0
+    unit_columns = np.eye(320)[:, np.flatnonzero(wiped)[:3]]
+    assert np.abs(L_dec @ unit_columns).max() == 0.0
+
+
+def test_an_action_only_liouvillian_still_cannot_be_opened_after_decoupling():
+    """Nothing in the wipe materialises the generator: the answer keeps its function handle core."""
+    polyadic, _ = _fokker_planck_polyadic(5, 64, implicit=True)
+    L_dec, _ = decouple(_three_spin_system(), polyadic, None, ['13C'])
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        L_dec.inflate()
+
+
+def test_the_callers_polyadic_is_left_untouched():
+    """MATLAB passes the polyadic by value: the caller's object acts after the call as it did before."""
+    polyadic, dense = _fokker_planck_polyadic(5, 64, implicit=True)
+    columns = _complex_columns(320)
+    before = polyadic @ columns
+    decouple(_three_spin_system(), polyadic, None, ['13C'])
+    np.testing.assert_array_equal(polyadic @ columns, before)
+    assert not polyadic.prefix and not polyadic.suffix
+
+
+@pytest.mark.parametrize('implicit', [False, True], ids=['numeric-cores', 'action-only'])
+def test_a_polyadic_liouvillian_is_projected_in_the_zeeman_basis(implicit):
+    """zeeman-liouv: the projector is applied from both sides of the polyadic, as it is to a matrix."""
+    from spintropy import Polyadic
+
+    spin_system = _two_spin_zeeman_system()
+    polyadic, dense = _fokker_planck_polyadic(3, 16, implicit)
+
+    L_dec, _ = decouple(spin_system, polyadic, None, ['13C'])
+    L_ref, _ = decouple(spin_system, sps.csc_matrix(dense), None, ['13C'])
+
+    assert isinstance(L_dec, Polyadic)
+    columns = _complex_columns(48)
+    reference = _dense(L_ref) @ columns
+    np.testing.assert_allclose(L_dec @ columns, reference, rtol=0, atol=1e-12 * np.abs(reference).max())

@@ -193,7 +193,7 @@ def distortions_figure_3():
     klegend(['best square pulse'])
 
     # Apply RLC distortion to GRAPE pulse
-    _, gamma_C = spin('13C')
+    _, gamma_C, _ = spin('13C')
     omega = -sys['magnet'] * gamma_C
     Q = 1000
     p1 = np.exp(-abs(omega) * control['pulse_dt'][0] / (2 * Q))

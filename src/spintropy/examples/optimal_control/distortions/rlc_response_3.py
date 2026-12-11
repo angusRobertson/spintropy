@@ -133,7 +133,7 @@ def rlc_response_3():
     CLy = np.mean(control['pwr_levels']) * pulse_profile[1, :]
 
     # Apply RLC response distortion by a probe circuit with Q = 200
-    _, gamma_2H = spin('2H')
+    _, gamma_2H, _ = spin('2H')
     kfigure()
     restrans(CLx, CLy, control['pulse_dt'][0], sys['magnet'] * gamma_2H, 200, 'pwl_tsc', 100, diagnostic_plot=True)
 

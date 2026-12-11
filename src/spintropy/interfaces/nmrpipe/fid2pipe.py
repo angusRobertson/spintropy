@@ -109,8 +109,8 @@ def fid2pipe(spin_system: dict, file_root: str, fid: dict, parameters: dict, nmr
     offset = np.asarray(parameters['offset'], dtype=float).ravel()
 
     # Convert spectrometer frequencies into MHz
-    _, gamma_f2 = spin(parameters['spins'][1])
-    _, gamma_f1 = spin(parameters['spins'][0])
+    _, gamma_f2, _ = spin(parameters['spins'][1])
+    _, gamma_f1, _ = spin(parameters['spins'][0])
     obs_f2 = abs(gamma_f2 * magnet / (2 * np.pi)) * 1e-6
     obs_f1 = abs(gamma_f1 * magnet / (2 * np.pi)) * 1e-6
 

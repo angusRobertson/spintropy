@@ -86,6 +86,10 @@ def syn_difluoropentane():
         sys['output'] = 'hush'
         sys['disable'] = ['hygiene']
 
+        # Optional GPU arithmetic
+
+        # sys['enable'] = ['gpu']
+
         # Magnet induction
         sys['magnet'] = 11.7464
 

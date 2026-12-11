@@ -47,31 +47,31 @@ ORACLE_MAGNET = 14.1
 ORACLE_ISOTOPES = ['1H', '13C']
 
 # The oracle's ingredients, %.17g from its numbers dump
-ORACLE_GAMMA_H = 267522187.44
-ORACLE_GAMMA_C = 67282840.0
-ORACLE_OMEGA_H = -3772062842.9039998
-ORACLE_OMEGA_C = -948688044.0
-ORACLE_CARRIER = -3772062842.9039998
+ORACLE_GAMMA_H = 267522187.08000001
+ORACLE_GAMMA_C = 67278796.705404758
+ORACLE_OMEGA_H = -3772062837.8280001
+ORACLE_OMEGA_C = -948631033.54620707
+ORACLE_CARRIER = -3772062837.8280001
 
 # The oracle's closed-form response coefficients, %.17g from its numbers dump
-ORACLE_COEF_CHANNEL = -6.6276732496729134e-11
-ORACLE_COEF_FOREIGN = 4.5022833702034539e-12
+ORACLE_COEF_CHANNEL = -6.6276732585916588e-11
+ORACLE_COEF_FOREIGN = 4.5014352320606024e-12
 
 # MATLAB's nonzeros of resp_ops{1}, (row, col, value) with 1-BASED indices
 # fmt: off
 ORACLE_RESP_NNZ = [
-    ( 2,  2,  4.5022833702034539e-12),
-    ( 4,  4, -4.5022833702034539e-12),
-    ( 5,  5, -6.6276732496729134e-11),
-    ( 6,  6, -6.1774449126525676e-11),
-    ( 7,  7, -6.6276732496729134e-11),
-    ( 8,  8, -7.0779015866932593e-11),
-    (10, 10,  4.5022833702034539e-12),
-    (12, 12, -4.5022833702034539e-12),
-    (13, 13,  6.6276732496729134e-11),
-    (14, 14,  7.0779015866932593e-11),
-    (15, 15,  6.6276732496729134e-11),
-    (16, 16,  6.1774449126525676e-11),
+    ( 2,  2,  4.5014352320606024e-12),
+    ( 4,  4, -4.5014352320606024e-12),
+    ( 5,  5, -6.6276732585916588e-11),
+    ( 6,  6, -6.1775297353855986e-11),
+    ( 7,  7, -6.6276732585916588e-11),
+    ( 8,  8, -7.0778167817977190e-11),
+    (10, 10,  4.5014352320606024e-12),
+    (12, 12, -4.5014352320606024e-12),
+    (13, 13,  6.6276732585916588e-11),
+    (14, 14,  7.0778167817977190e-11),
+    (15, 15,  6.6276732585916588e-11),
+    (16, 16,  6.1775297353855986e-11),
 ]
 # fmt: on
 
@@ -183,7 +183,7 @@ class TestTheOracleIngredients:
         assert float(oracle_system['inter']['basefrqs'][1]) == ORACLE_OMEGA_C
 
     def test_the_port_unpacks_spin_as_multiplicity_gamma(self) -> None:
-        # spin() returns (multiplicity, gamma), so the magnetogyric ratio is its second element
+        # spin() returns (multiplicity, gamma, data), so the magnetogyric ratio is its second element
         assert spin('1H')[1] == ORACLE_GAMMA_H
         assert spin('13C')[1] == ORACLE_GAMMA_C
 

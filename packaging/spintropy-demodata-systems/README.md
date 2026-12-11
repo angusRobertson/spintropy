@@ -1,7 +1,7 @@
 # spintropy-demodata-systems
 
 Demonstration data for [Spintropy](https://pypi.org/project/spintropy/):
-spin systems, molecular structures, MRI phantoms and reference tables — the `mat`, `txt`, `pdb`, `magres`, `bmrb`, `xml` and `phantoms` groups.
+spin systems, molecular structures, MRI phantoms and reference tables — the `mat`, `txt`, `pdb`, `magres`, `bmrb`, `csa`, `xml` and `phantoms` groups.
 
 This distribution carries **data only**. It installs into
 `spintropy/demodata/`, where `spintropy.demodata.demodata_path()` finds it,

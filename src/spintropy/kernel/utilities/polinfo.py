@@ -82,6 +82,9 @@ def polinfo(p: Polyadic, level: int = 0, label: str = 'polyadic') -> None:
         for k, core_nk in enumerate(core_n):
             if isinstance(core_nk, Polyadic):
                 polinfo(core_nk, level + 2, f'polyad {k + 1}')
+            elif callable(core_nk):
+                dims = p.core_dims[n][k]
+                print(f'{indent}        handle {k + 1} [{dims[0]}x{dims[1]}]')
             elif isinstance(core_nk, Opium):
                 nr, nc = _matrix_size(core_nk)
                 print(f'{indent}        opium  {k + 1} [{nr}x{nc}]')

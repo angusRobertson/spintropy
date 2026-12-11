@@ -55,7 +55,7 @@ def features_bss():
 
     # Larmor frequency of 1 MHz
     # DIV: ef261092270379da2bd953
-    _, gamma_1H = spin('1H')
+    _, gamma_1H, _ = spin('1H')
     sys = {'magnet': 2 * np.pi * 1e6 / gamma_1H}
 
     # Spin system

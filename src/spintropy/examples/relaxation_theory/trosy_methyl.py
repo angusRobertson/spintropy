@@ -142,9 +142,6 @@ def trosy_methyl():
     # Formalism and basis set
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
 
-    # High accuracy
-    sys['disable'] = ['zte']
-
     # Methyl turning generator
     tau_m = 1e-11
     k_jump = 1 / (2 * tau_m)

@@ -28,8 +28,10 @@ The load-bearing claims:
   and each generator index lands in the slot the .m puts it in;
 - the right interval edge is evaluated one grid point after the left one --
   pinned by the exact identity F_R(step k) == F_L(step k+1);
-- the initial condition is selected by nearest neighbour (a divergence from
-  `chem_time_grid==n` that must not be "corrected");
+- an item is one acquisition: its time and the one N x 1 column of the
+  trajectory it starts from, picked at the call site by nearest neighbour (a
+  divergence from `chem_time_grid==n` that must not be "corrected"), so the
+  broadcast holds neither the trajectory nor its time grid;
 - the excitation pulse is a pi/2 with the Hy operator, before the loop;
 - the returned FID is complex and one point longer than nsteps, because the
   call site's np.array() takes its dtype from here;
@@ -41,8 +43,8 @@ The load-bearing claims:
   premise;
 - the body runs with the REAL `step()` and `hdot()` on the types the example
   hands it. `Hp` is what `state(spin_system,'L+','1H')` returns in
-  `sphten-liouv`, a sparse N x 1 column, and the initial condition is pulled
-  from the trajectory as an N x 1 column, as the .m's
+  `sphten-liouv`, a sparse N x 1 column, and the initial condition arrives
+  in the item as an N x 1 column of the trajectory, as the .m's
   `chem_traj(:,chem_time_grid==n)` is. `hdot`, whose identical-shape contract
   is hdot.m's, refuses a 1-D row against that column on the first readout, and
   the stand-in tests above cannot see it: they pass a dense 1-D `Hp` and
@@ -101,6 +103,13 @@ Hp = sps.csc_matrix(np.array([[1.0], [1.0]]))
 
 SPIN_TRAJ = np.arange(10, dtype=complex).reshape(2, 5)
 
+# The column of the trajectory at one second, which is what the item of that acquisition carries
+STATE_AT_ONE_SECOND = SPIN_TRAJ[:, [2]]
+
+# The example's own chemistry time grid, and a two-row trajectory over it whose columns all differ
+EXAMPLE_TIME_GRID = np.linspace(0, 20, 201)
+EXAMPLE_TRAJ = np.arange(2 * 201, dtype=complex).reshape(2, 201)
+
 
 def _flat_a(t):
     """A concentration that does not vary with time, so a slot swap shows up."""
@@ -154,12 +163,10 @@ def recorded(monkeypatch):
     return seen
 
 
-def _run(A, B, k1=K1, k2=K2, n=1):
-    """One call of the body, with the whole broadcast spelled out."""
+def _run(A, B, k1=K1, k2=K2, n=1, eta=STATE_AT_ONE_SECOND):
+    """One call of the body, with the item and the whole broadcast spelled out."""
     return reacting_fid(
-        n,
-        SPIN_TRAJ,
-        CHEM_TIME_GRID,
+        (n, eta),
         {'sys': {'output': 'hush'}},
         Hy,
         {'nsteps': NSTEPS},
@@ -198,6 +205,50 @@ def _parfor_call_node():
     return calls[0]
 
 
+def _call_site_values(spin_traj, chem_time_grid):
+    """The items and the broadcast of that call, evaluated from the example's own text.
+
+    The names the call reads are bound to this module's small stand-ins and to
+    the trajectory and the time grid given. Where the call names its items,
+    the one statement of the example that binds that name is run first.
+    """
+    path = Path(module.__file__).with_name('reacting_nmr.py')
+    tree = ast.parse(path.read_text(encoding='utf-8'), str(path))
+    node = _parfor_call_node()
+    namespace = {
+        'np': np,
+        'spin_traj': spin_traj,
+        'chem_time_grid': chem_time_grid,
+        'spin_system': {'sys': {'output': 'hush'}},
+        'Hy': Hy,
+        'parameters': {'nsteps': NSTEPS},
+        'nmr_dt': NMR_DT,
+        'H': H,
+        'R': R,
+        'G1': G1,
+        'G2': G2,
+        'Hp': Hp,
+        'k1': K1,
+        'k2': K2,
+        'A': _flat_a,
+        'B': _flat_b,
+    }
+    if isinstance(node.args[1], ast.Name):
+        bindings = [
+            statement
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+            and statement.targets[0].id == node.args[1].id
+        ]
+        assert len(bindings) == 1, f'expected one statement binding {node.args[1].id}, found {len(bindings)}'
+        exec(compile(ast.Module(body=bindings, type_ignores=[]), str(path), 'exec'), namespace)
+    items = list(eval(compile(ast.Expression(body=node.args[1]), str(path), 'eval'), namespace))
+    broadcast = eval(compile(ast.Expression(body=node.args[2]), str(path), 'eval'), namespace)
+    return items, broadcast
+
+
 class TestTheBodyCrossesToAWorker:
     """The reason the file exists at all."""
 
@@ -218,8 +269,6 @@ class TestTheBodyCrossesToAWorker:
         """
         grid = np.linspace(0.0, 2.0, 5)
         broadcast = (
-            SPIN_TRAJ,
-            CHEM_TIME_GRID,
             {'sys': {'output': 'hush'}},
             Hy,
             {'nsteps': NSTEPS},
@@ -239,8 +288,6 @@ class TestTheBodyCrossesToAWorker:
     def test_a_lambda_in_that_slot_is_still_refused(self):
         """Guard on the premise: the ban this module exists to satisfy is live."""
         broadcast: tuple = (
-            SPIN_TRAJ,
-            CHEM_TIME_GRID,
             {},
             Hy,
             {},
@@ -342,22 +389,17 @@ class TestTheTwoIntervalEdges:
 class TestTheMatlabIdiomsAreNotCorrected:
     """Two things that look wrong in one language or the other and are faithful."""
 
-    def test_the_initial_condition_is_the_nearest_grid_column(self, recorded):
-        """The .m's `chem_traj(:,chem_time_grid==n)` is an EXACT match; the
-        Python takes the nearest column. Correcting it is a parity decision,
-        not a parallelisation one.
+    def test_the_initial_condition_is_the_column_the_item_carries(self, recorded):
+        """The .m's `eta=chem_traj(:,chem_time_grid==n)` is an N x 1 column, and
+        the item hands the body that column: the pulse acts on it as it came,
+        whatever the acquisition time beside it says.
 
-        What comes out is an N x 1 COLUMN, as the .m's subscript gives, and not
-        a 1-D row: the shape is what `hdot(coil,eta)` is checked against."""
-        _run(_flat_a, _flat_b, n=1)
+        It stays an N x 1 COLUMN, as the .m's subscript gives, and not a 1-D
+        row: the shape is what `hdot(coil,eta)` is checked against."""
+        _run(_flat_a, _flat_b, n=1, eta=SPIN_TRAJ[:, [3]])
         _, pulse_operator, rho, _ = recorded['step'][0]
         assert pulse_operator is Hy
-        assert np.array_equal(rho, SPIN_TRAJ[:, [2]])
-
-    def test_an_off_grid_acquisition_time_still_selects_a_column(self, recorded):
-        """The nearest-neighbour substitution is what makes this not raise."""
-        _run(_flat_a, _flat_b, n=1.4)
-        _, _, rho, _ = recorded['step'][0]
+        assert rho.shape == (2, 1)
         assert np.array_equal(rho, SPIN_TRAJ[:, [3]])
 
     def test_the_excitation_pulse_is_a_half_pi_before_the_loop(self, recorded):
@@ -409,9 +451,7 @@ class TestTheCallSite:
 
         names = list(inspect.signature(reacting_fid).parameters)
         assert names == [
-            'n',
-            'spin_traj',
-            'chem_time_grid',
+            'acquisition',
             'spin_system',
             'Hy',
             'parameters',
@@ -453,6 +493,61 @@ class TestTheCallSite:
         assert [ast.unparse(element) for element in node.args[2].elts] == (
             list(inspect.signature(reacting_fid).parameters)[1:]
         )
+
+    def test_each_acquisition_is_its_time_and_its_one_column_of_the_trajectory(self):
+        """`parfor n=0:18` with `eta=chem_traj(:,chem_time_grid==n)`: on the example's own grid, where
+        every acquisition second is a grid point, item n is n and the N x 1 column at that point."""
+        items, _ = _call_site_values(EXAMPLE_TRAJ, EXAMPLE_TIME_GRID)
+        assert len(items) == 19
+        assert all(isinstance(item, tuple) and len(item) == 2 for item in items)
+        for number, (n, eta) in enumerate(items):
+            column = int(np.flatnonzero(EXAMPLE_TIME_GRID == number)[0])
+            assert n == number
+            assert eta.shape == (2, 1)
+            assert np.array_equal(eta, EXAMPLE_TRAJ[:, [column]])
+
+    def test_an_off_grid_acquisition_time_still_selects_a_column(self):
+        """The .m's `chem_time_grid==n` is an EXACT match; the Python takes the nearest column, which is what
+        makes a grid that misses an acquisition second not raise. Correcting it is a parity decision, not a
+        parallelisation one."""
+        off_grid = CHEM_TIME_GRID + 0.125
+        assert not np.any(off_grid == 1)
+        items, _ = _call_site_values(SPIN_TRAJ, off_grid)
+        assert [n for n, _ in items[:3]] == [0, 1, 2]
+        assert [np.array_equal(eta, SPIN_TRAJ[:, [column]]) for (_, eta), column in zip(items[:3], [0, 2, 4])] == (
+            [True] * 3
+        )
+
+    def test_the_broadcast_holds_neither_the_trajectory_nor_its_time_grid(self):
+        """The broadcast goes to every worker, and no acquisition reads more of the trajectory than its own
+        column, which its item carries."""
+        node = _parfor_call_node()
+        names = {name.id for element in node.args[2].elts for name in ast.walk(element) if isinstance(name, ast.Name)}
+        assert 'spin_traj' not in names
+        assert 'chem_time_grid' not in names
+        _, broadcast = _call_site_values(EXAMPLE_TRAJ, EXAMPLE_TIME_GRID)
+        assert not any(element is EXAMPLE_TRAJ or element is EXAMPLE_TIME_GRID for element in broadcast)
+
+    def test_what_is_sent_does_not_grow_with_the_trajectory(self):
+        """Pickled, the broadcast and every item are the same size over a 5-point trajectory and over the
+        example's 201-point one: a worker is sent one column for each acquisition it runs."""
+        short_items, short_broadcast = _call_site_values(SPIN_TRAJ, CHEM_TIME_GRID)
+        long_items, long_broadcast = _call_site_values(EXAMPLE_TRAJ, EXAMPLE_TIME_GRID)
+        assert len(pickle.dumps(long_broadcast)) == len(pickle.dumps(short_broadcast))
+        assert [len(pickle.dumps(item)) for item in long_items] == [len(pickle.dumps(item)) for item in short_items]
+        assert max(len(pickle.dumps(item)) for item in long_items) < len(pickle.dumps(EXAMPLE_TRAJ)) // 10
+
+    def test_the_body_takes_what_the_call_site_hands_it(self, recorded):
+        """The real body on every item and the broadcast of the call as written: each acquisition pulses the
+        column of its own item."""
+        items, broadcast = _call_site_values(EXAMPLE_TRAJ, EXAMPLE_TIME_GRID)
+        for number, item in enumerate(items):
+            recorded['step'].clear()
+            fid = reacting_fid(item, *broadcast)
+            _, pulse_operator, rho, _ = recorded['step'][0]
+            assert pulse_operator is Hy
+            assert np.array_equal(rho, EXAMPLE_TRAJ[:, [10 * number]])
+            assert fid.shape == (NSTEPS + 1,)
 
     def test_the_call_site_passes_no_reduction_and_no_initial(self):
         """An index-assign site takes NEITHER: parfor returns the plain list,
@@ -613,17 +708,20 @@ class TestTheBodyRunsOnTheTypesTheExampleHandsIt:
         grid = small_system['chem_time_grid']
         return Akima1DInterpolator(grid, np.full(grid.size, value))
 
+    def _acquisition(self, small_system, n):
+        """The item of the acquisition at n seconds: n and the N x 1 column of the trajectory at that grid point."""
+        column = int(np.flatnonzero(small_system['chem_time_grid'] == n)[0])
+        return n, small_system['spin_traj'][:, [column]]
+
     def _acquire(self, small_system, n, sparse=False):
-        """One real call of the body, with the broadcast the example builds. With `sparse`, H and R arrive as CSC
-        matrices, as `hamiltonian()` and `relaxation()` return them at the example's size; at this fixture's size
-        they return dense arrays."""
+        """One real call of the body, with the item and the broadcast the example builds. With `sparse`, H and R
+        arrive as CSC matrices, as `hamiltonian()` and `relaxation()` return them at the example's size; at this
+        fixture's size they return dense arrays."""
         H, R = small_system['H'], small_system['R']
         if sparse:
             H, R = sps.csc_matrix(H), sps.csc_matrix(R)
         return reacting_fid(
-            n,
-            small_system['spin_traj'],
-            small_system['chem_time_grid'],
+            self._acquisition(small_system, n),
             small_system['spin_system'],
             small_system['Hy'],
             {'nsteps': self.NSTEPS},
@@ -638,6 +736,36 @@ class TestTheBodyRunsOnTheTypesTheExampleHandsIt:
             self._flat(small_system, self.CONC_A),
             self._flat(small_system, self.CONC_B),
         )
+
+    @needs_a_pool
+    def test_the_pool_gives_the_serial_fids_from_the_items(self, small_system):
+        """Three acquisitions through the real parfor, each item its second and its one column: the workers
+        return the FIDs of the serial path, bit for bit and in item order, and each is the direct call's. The
+        serial path hands the body the client's own items, and they come back as they went."""
+        acquisitions = [self._acquisition(small_system, n) for n in (0, 1, 3)]
+        broadcast = (
+            small_system['spin_system'],
+            small_system['Hy'],
+            {'nsteps': self.NSTEPS},
+            self.NMR_DT,
+            small_system['H'],
+            small_system['R'],
+            small_system['G1'],
+            small_system['G2'],
+            small_system['Hp'],
+            self.RATE_1,
+            self.RATE_2,
+            self._flat(small_system, self.CONC_A),
+            self._flat(small_system, self.CONC_B),
+        )
+        in_process = parfor(reacting_fid, acquisitions, broadcast, serial=True)
+        in_workers = parfor(reacting_fid, acquisitions, broadcast, serial=False)
+        assert len(in_process) == len(in_workers) == 3
+        assert all(one.tobytes() == other.tobytes() for one, other in zip(in_process, in_workers))
+        assert all(fid.tobytes() == self._acquire(small_system, n).tobytes() for fid, n in zip(in_process, (0, 1, 3)))
+        assert in_process[0].tobytes() != in_process[1].tobytes()
+        for (_, column), n in zip(acquisitions, (0, 1, 3)):
+            assert column.tobytes() == self._acquisition(small_system, n)[1].tobytes()
 
     def test_the_operands_of_hdot_are_what_the_example_gives_it(self, small_system):
         """The premise: `state()` hands the body a sparse N x 1 column."""

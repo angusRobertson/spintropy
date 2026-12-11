@@ -65,6 +65,9 @@ def pulse_acquire_methyl():
     inter['equilibrium'] = 'zero'
     inter['damp_rate'] = 2.5e7
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

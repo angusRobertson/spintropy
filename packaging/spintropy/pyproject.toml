@@ -12,7 +12,7 @@ build-backend = "hatchling.build"
 # landed last, with no error and no way to tell. A metapackage cannot collide
 # with anything.
 name = "spintropy"
-version = "2.13.0"
+version = "2.13.1"
 description = "Python spin dynamics simulation library — a translation of MATLAB Spinach"
 readme = "README.md"
 # The same range as spintropy-lite, which sets it.
@@ -30,16 +30,16 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "spintropy-lite==2.13.0",
-    "spintropy-demodata==2.13.0",
+    "spintropy-lite==2.13.1",
+    "spintropy-demodata==2.13.1",
 ]
 
 [project.optional-dependencies]
 # Forwarded so that `spintropy[gpu]` means what a reader expects it to. Without
 # these, the extras would be reachable only as `spintropy-lite[gpu]`, which is
 # the distribution name a user of this one never has to know.
-gpu = ["spintropy-lite[gpu]==2.13.0"]
-dev = ["spintropy-lite[dev]==2.13.0"]
+gpu = ["spintropy-lite[gpu]==2.13.1"]
+dev = ["spintropy-lite[dev]==2.13.1"]
 
 [project.urls]
 Homepage = "https://github.com/angusRobertson/spintropy"

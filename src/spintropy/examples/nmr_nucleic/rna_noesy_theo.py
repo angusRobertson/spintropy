@@ -49,7 +49,7 @@ def rna_noesy_theo():
     # Tolerances
     sys['tols'] = {'inter_cutoff': 1.0, 'prox_cutoff': 5.0}
     sys['disable'] = ['krylov', 'colorbar']
-    sys['enable'] = ['prop_cache', 'greedy']
+    sys['enable'] = ['zte', 'prop_cache', 'greedy']
 
     # Relaxation theory
     inter['relaxation'] = ['redfield']

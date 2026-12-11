@@ -193,8 +193,10 @@ left with no entries, one `'final'` and one `'trajectory'` on the projected
 path, the two arms of `'total'`, the annotations' `None` for the time step
 and the step count of `'total'`, the `zeeman-hilb` `'observable'` of one
 density matrix, split over the pool or run on a worker, a float step count on
-every output that reads one, and a sparse `'observable'` product. It is not
-full coverage of src/spintropy/kernel/evolution.py.
+every output that reads one, a sparse `'observable'` product, and what each of
+the six Liouville-space loops hands the pool: one item per subspace, holding
+that subspace's projections, and a broadcast of the spin system and numbers.
+It is not full coverage of src/spintropy/kernel/evolution.py.
 """
 
 from __future__ import annotations
@@ -202,6 +204,7 @@ from __future__ import annotations
 import functools
 import importlib
 import operator as python_operator
+import pickle
 from typing import Any
 
 import numpy as np
@@ -229,7 +232,7 @@ def _dense(x):
     return x.toarray() if sps.issparse(x) else np.asarray(x)
 
 
-def _liouville_system(isotopes=('1H',), coupling=None, disable=('trajlevel',), krylov_tol=None):
+def _liouville_system(isotopes=('1H',), coupling=None, disable=('trajlevel',), krylov_tol=None, enable=()):
     """The oracle's sphten-liouv system, one proton by default, with the requested switches."""
 
     # Build it the way test_dynamic_propagation_frontends does
@@ -237,7 +240,8 @@ def _liouville_system(isotopes=('1H',), coupling=None, disable=('trajlevel',), k
     if coupling is not None:
         inter['coupling'] = {'scalar': coupling}
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
-    spin_system = assume(test_spin_system({'magnet': 14.1, 'isotopes': list(isotopes)}, inter, bas), 'nmr')
+    sys = {'magnet': 14.1, 'isotopes': list(isotopes), 'enable': list(enable)}
+    spin_system = assume(test_spin_system(sys, inter, bas), 'nmr')
 
     # Add the switches to the built object, as the oracle adds trajlevel
     spin_system['sys']['disable'] = sorted(set(spin_system['sys']['disable']) | set(disable))
@@ -419,8 +423,10 @@ def test_a_stack_on_the_projected_path(monkeypatch):
     # Record the projectors, so the reduction is shown to have happened
     projector_shapes = _reduce_spy(monkeypatch)
 
-    # A J-coupled 1H-13C pair, with forward reduction left enabled
-    spin_system = _liouville_system(isotopes=('1H', '13C'), coupling=[[0.0, 140.0], [0.0, 0.0]], disable=())
+    # A J-coupled 1H-13C pair, with forward reduction left enabled and zero-track elimination switched on
+    spin_system = _liouville_system(
+        isotopes=('1H', '13C'), coupling=[[0.0, 140.0], [0.0, 0.0]], disable=(), enable=('zte',)
+    )
     generator, _ = hamiltonian(spin_system)
     lx = state(spin_system, 'Lx', '1H')
     lz = state(spin_system, 'Lz', '1H')
@@ -451,7 +457,6 @@ def test_a_stack_split_over_two_symmetry_subspaces(monkeypatch, columns, shape):
     bas: dict[str, Any] = {'formalism': 'sphten-liouv', 'approximation': 'none'}
     bas.update({'sym_spins': [[0, 1]], 'sym_group': ['S2'], 'sym_a1g_only': False})
     spin_system = basis(spin_system, bas)
-    spin_system['sys']['disable'] = sorted(set(spin_system['sys']['disable']) | {'zte'})
 
     # A symmetric generator, coil and stack
     generator = operator(spin_system, 'Lz', '1H') + 30.0 * operator(spin_system, 'Lx', '1H')
@@ -742,7 +747,9 @@ def test_refocus_narrows_a_stack_whose_imaginary_part_vanishes(monkeypatch, arm)
 def _coupled_pair(path_tracing=False):
     """The J-coupled 1H-13C pair with trajectory-level reduction on, and its coherent generator."""
 
-    spin_system = _liouville_system(isotopes=('1H', '13C'), coupling=[[0.0, 140.0], [0.0, 0.0]], disable=())
+    spin_system = _liouville_system(
+        isotopes=('1H', '13C'), coupling=[[0.0, 140.0], [0.0, 0.0]], disable=(), enable=('zte',)
+    )
 
     # path_trace() skips a space below merge_dim states; a lower one makes it run as on a large system
     if path_tracing:
@@ -1853,3 +1860,175 @@ def test_the_split_cuts_one_column_block_per_worker_asked_for(monkeypatch):
     assert block_widths == [[3, 3, 2]]
     reference = _two_sided_fid(generator, coil, rho, HILBERT_TIME_STEP, HILBERT_NSTEPS)
     np.testing.assert_allclose(answer, reference, rtol=RTOL, atol=ATOL)
+
+
+# --------------------------------------------------------------------------
+# evolution.m indexes L_sub, rho_sub and coil_sub or projectors by the loop variable: a worker is sent its own subspace
+# --------------------------------------------------------------------------
+
+# The six outputs of the Liouville-space branch, and what the third slice of an item is in each
+SLICED_OUTPUTS = [
+    ('final', 'projector'),
+    ('total', 'coil'),
+    ('trajectory', 'projector'),
+    ('refocus', 'projector'),
+    ('observable', 'coil'),
+    ('multichannel', 'coil'),
+]
+
+
+def _two_irrep_problem(output):
+    """A permutation-symmetric 1H-1H pair that reduce() splits into two irreps, with operands for one output."""
+
+    # The pair of test_a_stack_split_over_two_symmetry_subspaces, both S2 irreps kept, zero-track elimination off
+    spin_system = create(
+        {'magnet': 14.1, 'isotopes': ['1H', '1H'], 'output': 'hush'},
+        {'zeeman': {'scalar': [1.0, 1.0]}, 'coupling': {'scalar': [[0.0, 7.0], [0.0, 0.0]]}},
+    )
+    bas: dict[str, Any] = {'formalism': 'sphten-liouv', 'approximation': 'none'}
+    bas.update({'sym_spins': [[0, 1]], 'sym_group': ['S2'], 'sym_a1g_only': False})
+    spin_system = basis(spin_system, bas)
+    spin_system['sys']['disable'] = sorted(set(spin_system['sys']['disable']) | {'zte'})
+
+    # A symmetric generator, damped for 'total' so that 1i*L is invertible
+    generator = operator(spin_system, 'Lz', '1H') + 30.0 * operator(spin_system, 'Lx', '1H')
+    generator = generator + 25.0 * operator(spin_system, ['Lz', 'Lz'], [0, 1])
+    if output == 'total':
+        generator = sps.csc_matrix(generator) - 0.5j * sps.eye(generator.shape[0], format='csc')
+
+    # A two-channel coil, and a three-state stack or, for 'trajectory', one state
+    coil = sps.hstack([state(spin_system, 'Lx', '1H'), state(spin_system, 'Lz', 0)], format='csc')
+    stack = sps.hstack(
+        [state(spin_system, 'Lz', 0), state(spin_system, 'Lx', 1), state(spin_system, 'Lz', '1H')], format='csc'
+    )
+    rho = stack[:, [1]] if output == 'trajectory' else stack
+    return spin_system, generator, coil, rho
+
+
+def _sliced_reference(output, generator, coil, rho, time_step, nsteps):
+    """The answer of one output in the full space, from scipy's expm and numpy's solve."""
+
+    # The integral needs no propagator
+    generator, coil, rho = _dense(generator), _dense(coil), _dense(rho)
+    if output == 'total':
+        return np.real(coil.conj().T @ np.linalg.solve(1j * generator, rho))
+
+    # Every other output is powers of one step
+    step_operator = sla.expm(-1j * generator * time_step)
+    if output == 'final':
+        return np.linalg.matrix_power(step_operator, nsteps) @ rho
+    if output == 'trajectory':
+        return np.hstack([np.linalg.matrix_power(step_operator, n) @ rho for n in range(nsteps + 1)])
+    if output == 'refocus':
+        return np.hstack([np.linalg.matrix_power(step_operator, n) @ rho[:, [n]] for n in range(rho.shape[1])])
+    if output == 'observable':
+        return np.vstack([coil.conj().T @ np.linalg.matrix_power(step_operator, n) @ rho for n in range(nsteps + 1)])
+    return _reference(generator, coil, rho, time_step, nsteps)
+
+
+def _projector_spy(monkeypatch):
+    """Keep the projectors of every reduce() call evolution() makes."""
+
+    # Forward each call and keep what it returns
+    real_reduce = EVOLUTION_MODULE.reduce
+    kept = []
+
+    def spy(*args):
+        projectors = real_reduce(*args)
+        kept.append(projectors)
+        return projectors
+
+    monkeypatch.setattr(EVOLUTION_MODULE, 'reduce', spy)
+    return kept
+
+
+@pytest.mark.parametrize('output, third', SLICED_OUTPUTS, ids=[name for name, _ in SLICED_OUTPUTS])
+def test_each_subspace_is_an_item_and_the_broadcast_holds_no_subspace(monkeypatch, output, third):
+    """Every worker is sent the broadcast, so it holds the spin system and numbers only; an item is one subspace's
+    number, generator, states and projector or coil, which goes to the one worker that runs it."""
+
+    # Record the projectors and the loop's items and broadcast
+    kept = _projector_spy(monkeypatch)
+    calls = _parfor_spy(monkeypatch)
+    spin_system, generator, coil, rho = _two_irrep_problem(output)
+    # 'observable' takes one coil: Lz of the first spin, which has a part in each irrep
+    single_coil = coil[:, [1]] if output == 'observable' else coil
+    time_step, nsteps = (None, None) if output == 'total' else (1e-3, NSTEPS)
+    answer = evolution(
+        spin_system, generator, None if third == 'projector' else single_coil, rho, time_step, nsteps, output
+    )
+
+    # One loop over the two irreps
+    assert len(kept) == 1 and len(calls) == 1
+    projectors = kept[0]
+    assert [projector.shape for projector in projectors] == [(16, 10), (16, 6)]
+    call = calls[0]
+
+    # The broadcast: the spin system, the subspace count, and whatever timing the output takes
+    assert call['broadcast'][0] is spin_system
+    assert call['broadcast'][1] == len(projectors)
+    assert all(element is None or isinstance(element, (int, float)) for element in call['broadcast'][1:])
+    assert len(call['broadcast']) <= 4
+
+    # The items: one per subspace, each holding that subspace's projections and nothing of the other's
+    assert len(call['items']) == len(projectors)
+    for number, (item, projector) in enumerate(zip(call['items'], projectors)):
+        sub, generator_slice, rho_slice, third_slice = item
+        assert sub == number
+        np.testing.assert_allclose(
+            _dense(generator_slice), _dense(projector.conj().T @ generator @ projector), rtol=RTOL, atol=ATOL
+        )
+        np.testing.assert_allclose(_dense(rho_slice), _dense(projector.conj().T @ rho), rtol=RTOL, atol=ATOL)
+        if third == 'projector':
+            assert third_slice is projector
+        else:
+            np.testing.assert_allclose(
+                _dense(third_slice), _dense(projector.conj().T @ single_coil), rtol=RTOL, atol=ATOL
+            )
+
+    # The subspaces recombine to the full-space answer
+    reference = _sliced_reference(output, generator, single_coil, rho, time_step, nsteps)
+    np.testing.assert_allclose(_dense(answer).reshape(reference.shape), reference, rtol=RTOL, atol=ATOL)
+
+
+@pytest.mark.parametrize('output, third', SLICED_OUTPUTS, ids=[name for name, _ in SLICED_OUTPUTS])
+def test_what_every_worker_is_sent_does_not_grow_with_the_subspaces(monkeypatch, output, third):
+    """Pickled on its own, what the broadcast holds beyond the spin system is a few numbers: no generator, state,
+    coil or projector rides in it."""
+    # Record the loop's broadcast
+    calls = _parfor_spy(monkeypatch)
+    spin_system, generator, coil, rho = _two_irrep_problem(output)
+    # 'observable' takes one coil: Lz of the first spin, which has a part in each irrep
+    single_coil = coil[:, [1]] if output == 'observable' else coil
+    time_step, nsteps = (None, None) if output == 'total' else (1e-3, NSTEPS)
+    evolution(spin_system, generator, None if third == 'projector' else single_coil, rho, time_step, nsteps, output)
+
+    # Apart from the spin system, pickled apart from it, the broadcast is under one hundred bytes
+    broadcast = calls[0]['broadcast']
+    assert broadcast[0] is spin_system
+    assert len(pickle.dumps(broadcast[1:])) < 100
+
+
+@pytest.mark.parametrize('output, third', SLICED_OUTPUTS, ids=[name for name, _ in SLICED_OUTPUTS])
+def test_each_subspace_reports_its_number_out_of_the_subspace_count(monkeypatch, output, third):
+    """evolution.m: 'evolving subspace ' num2str(sub) ' of ' num2str(nsubs) '...', one-based, in all six loops."""
+
+    # Record what is reported, and run the loop in this process so that the bodies report here
+    reported = []
+    monkeypatch.setattr(EVOLUTION_MODULE, 'report', lambda spin_system, message: reported.append(message))
+    real_parfor = EVOLUTION_MODULE.parfor
+
+    def in_process(body, items, broadcast=(), **options):
+        return real_parfor(body, items, broadcast, **{**options, 'serial': True})
+
+    monkeypatch.setattr(EVOLUTION_MODULE, 'parfor', in_process)
+    spin_system, generator, coil, rho = _two_irrep_problem(output)
+
+    # 'observable' takes one coil: Lz of the first spin, which has a part in each irrep
+    single_coil = coil[:, [1]] if output == 'observable' else coil
+    time_step, nsteps = (None, None) if output == 'total' else (1e-3, NSTEPS)
+    evolution(spin_system, generator, None if third == 'projector' else single_coil, rho, time_step, nsteps, output)
+
+    # One line per subspace, in loop order
+    lines = [message for message in reported if message.startswith('evolving subspace')]
+    assert lines == ['evolving subspace 1 of 2...', 'evolving subspace 2 of 2...']

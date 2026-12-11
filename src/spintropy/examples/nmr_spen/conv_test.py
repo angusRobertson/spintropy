@@ -70,7 +70,7 @@ def conv_test():
 
     # Algorithmic options ('gpu' may be added to the list)
     sys['disable'] = ['pt', 'krylov']
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

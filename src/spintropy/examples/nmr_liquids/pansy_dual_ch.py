@@ -49,6 +49,9 @@ def pansy_dual_ch():
     bas['connectivity'] = 'scalar_couplings'
     bas['prox_level'] = 1
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
 
@@ -69,10 +72,11 @@ def pansy_dual_ch():
     spec_b = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: ce92c15c17b79f8f63770d
     spec_a, spec_b = parfor(
         isotopomer_dual_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, pansy_cosy, [['sqcos'], ['sqcos']]),
+        subsystems,
+        (bas, parameters, spin_system, pansy_cosy, [['sqcos'], ['sqcos']]),
         # KEEP: 1484089ef243aaf2cb1547
         reduction=lambda acc, item: (acc[0] + item[0], acc[1] + item[1]),
         initial=(spec_a, spec_b),

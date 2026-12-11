@@ -1,5 +1,13 @@
 """Tests for kernel/utilities/zte.py.
 
+Zero track elimination is opt-in: zte() looks for 'zte' in the spin system's
+enabled switches, and without it returns the scalar 1, the unit projector
+placeholder, before it reads a tolerance or takes a step. The disabled
+switches no longer decide anything. With the switch on, the states kept for a
+three-spin system are the ones MATLAB R2025b's zte kept for the same system,
+which is also what zte() kept before the switch existed, when it ran unless
+disabled.
+
 zte.m keeps the sampled trajectory in a numel(rho) x zte_nsteps array, which
 MATLAB stores column-major, so trajectory(:,n) is one contiguous block. zte()
 allocates the trajectory column-major too: each column it writes, and each one
@@ -13,10 +21,11 @@ keeps are the ones a generator's couplings can reach. A state that no coupling
 joins to a populated one stays exactly zero and is dropped, and one that a
 coupling joins to a populated one is kept.
 
-Coverage: SCOPE31-PARTIAL -- the trajectory's layout and values, and the states
-kept for a diagonal and for a block-coupled generator, and the nstates argument
-given as an integer-valued float, which must give what the integer gives. The
-early exits are not tested here.
+Coverage: SCOPE31-PARTIAL -- the opt-in switch, the trajectory's layout and
+values, the states kept for a diagonal and for a block-coupled generator and
+for a three-spin system, and the nstates argument given as an integer-valued
+float, which must give what the integer gives. Of the early exits, only the
+switch's is tested here.
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sps
 
+from spintropy import assume, basis, create, hamiltonian, state, tolerances
 from spintropy.kernel.utilities import zte as module
 from spintropy.tests.lib.test_spin_system import test_spin_system
 
@@ -36,12 +46,133 @@ DIMENSION = 40
 POPULATED = 10
 
 
-def _spin_system():
-    """A quiet Liouville space spin system, which supplies zte()'s tolerances and step()'s settings."""
-    sys = {'magnet': 14.1, 'isotopes': ['1H']}
+def _spin_system(enable=('zte',)):
+    """A quiet Liouville space spin system, which supplies zte()'s switch, its tolerances and step()'s settings."""
+    sys = {'magnet': 14.1, 'isotopes': ['1H'], 'enable': list(enable)}
     inter = {'zeeman': {'scalar': [0.0]}}
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
     return test_spin_system(sys, inter, bas)
+
+
+def _refusing_step(spin_system, L, column, timestep):
+    """A step() that fails the test that reaches it."""
+    raise AssertionError('zte() took a trajectory step')
+
+
+# Two coupled protons and a carbon at 14.1 Tesla, in the complete spherical tensor basis of 64 states
+THREE_SPIN_SHIFTS = [1.0, 1.2, 50.0]
+THREE_SPIN_COUPLINGS = [[None, 7.0, 140.0], [None, None, 5.0], [None, None, None]]
+
+# The states MATLAB R2025b's zte kept for L+ on the first proton under the system's
+# 'nmr' Hamiltonian, with sys.enable={'zte'}: 8 of the 64, 1-based
+MATLAB_THREE_SPIN_KEPT = [5, 7, 17, 19, 25, 27, 37, 39]
+
+
+def _three_spin_problem(enable, output='hush'):
+    """The three-spin system with the switches given, its 'nmr' Hamiltonian, and L+ on the first proton."""
+    sys = {'magnet': 14.1, 'isotopes': ['1H', '1H', '13C'], 'output': output, 'enable': list(enable)}
+    inter = {'zeeman': {'scalar': THREE_SPIN_SHIFTS}, 'coupling': {'scalar': THREE_SPIN_COUPLINGS}}
+    spin_system = create(sys, inter)
+    spin_system = basis(spin_system, {'formalism': 'sphten-liouv', 'approximation': 'none'})
+    spin_system = assume(spin_system, 'nmr')
+    generator, _ = hamiltonian(spin_system)
+    return spin_system, generator, state(spin_system, ['L+'], [0])
+
+
+def _kept_rows(projector):
+    """The 0-based indices of the states a projector keeps."""
+    return list(np.flatnonzero(np.asarray(abs(projector).sum(axis=1)).ravel()))
+
+
+def test_zte_returns_the_scalar_unit_projector_unless_it_is_enabled(monkeypatch):
+    """Without 'zte' among the enabled switches zte() returns the scalar 1 and takes no step."""
+    monkeypatch.setattr(module, 'step', _refusing_step)
+    generator, rho, _ = _coupled_problem()
+    for enable in ((), ('greedy',), ('cowboy', 'op_cache')):
+        projector = module.zte(_spin_system(enable), generator, rho)
+        assert isinstance(projector, int) and projector == 1
+
+
+def test_zte_reduces_the_same_problem_once_it_is_enabled():
+    """The two spin systems differ in the switch alone: off gives the scalar 1, on a 40 by 20 projector."""
+    generator, rho, reachable = _coupled_problem()
+    assert module.zte(_spin_system(()), generator, rho) == 1
+    projector = module.zte(_spin_system(('zte',)), generator, rho)
+    assert projector.shape == (DIMENSION, 2 * POPULATED)
+    assert _kept_rows(projector) == list(reachable)
+
+
+def test_zte_reads_the_enabled_switches_and_not_the_disabled_ones(monkeypatch):
+    """'zte' among the disabled switches neither stops an enabled elimination nor is needed to stop one."""
+    generator, rho, reachable = _coupled_problem()
+
+    # Enabled, and also named among the disabled switches: the elimination runs
+    spin_system = _spin_system(('zte',))
+    spin_system['sys']['disable'] = [*spin_system['sys']['disable'], 'zte']
+    assert _kept_rows(module.zte(spin_system, generator, rho)) == list(reachable)
+
+    # Not enabled, and no list of disabled switches at all: the unit projector, and no step
+    spin_system = _spin_system(())
+    del spin_system['sys']['disable']
+    monkeypatch.setattr(module, 'step', _refusing_step)
+    assert module.zte(spin_system, generator, rho) == 1
+
+
+def test_zte_needs_the_list_of_enabled_switches():
+    """zte.m tests sys.enable for membership with no guard, so a spin system without the list is refused."""
+    generator, rho, _ = _coupled_problem()
+    spin_system = _spin_system(('zte',))
+    del spin_system['sys']['enable']
+    with pytest.raises(KeyError, match='enable'):
+        module.zte(spin_system, generator, rho)
+
+
+def test_zte_says_that_it_is_not_enabled(capsys):
+    """The line zte.m reports at the switch's exit, which is no longer a warning."""
+    spin_system, generator, rho = _three_spin_problem([], output='console')
+    capsys.readouterr()
+    module.zte(spin_system, generator, rho)
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert lines[0].endswith(']  zero track elimination not enabled, basis left unchanged.')
+    assert 'WARNING' not in lines[0]
+
+
+def test_zte_validates_nstates_before_the_switch_is_read():
+    """zte.m checks nstates ahead of every exit, so a bad one is refused with the switch off too."""
+    generator, rho, _ = _diagonal_problem()
+    with pytest.raises(ValueError, match='nstates must be a positive integer'):
+        module.zte(_spin_system(()), generator, rho, DIMENSION + 1)
+    assert module.zte(_spin_system(()), generator, rho, POPULATED) == 1
+
+
+def test_zte_keeps_the_states_matlab_kept_for_a_three_spin_system():
+    """With the switch on: the 8 states MATLAB's zte kept, in its order, as the columns of a 64 by 8 projector."""
+    spin_system, generator, rho = _three_spin_problem(['zte'])
+    projector = module.zte(spin_system, generator, rho)
+    kept = [state_index - 1 for state_index in MATLAB_THREE_SPIN_KEPT]
+    assert projector.shape == (64, 8)
+    assert (projector != sps.eye(64, format='csc')[:, kept]).nnz == 0
+
+    # The state lies inside the kept space, so projecting there and back returns it
+    assert abs(projector @ (projector.conj().T @ rho) - rho).max() == 0
+
+
+def test_zte_leaves_the_three_spin_basis_alone_by_default():
+    """With the switch off, as MATLAB's zte for the same system: the scalar 1."""
+    spin_system, generator, rho = _three_spin_problem([])
+    projector = module.zte(spin_system, generator, rho)
+    assert isinstance(projector, int) and projector == 1
+
+
+def test_zte_keeps_the_populated_coordinate_of_a_diagonal_generator_after_tolerances():
+    """A spin system that holds only the switch and tolerances()'s settings: one of four coordinates is kept."""
+    spin_system = {'sys': {'output': 'hush', 'disable': [], 'enable': ['zte']}, 'bas': {'formalism': 'sphten-liouv'}}
+    spin_system, _ = tolerances(spin_system, {})
+    rho = sps.csc_matrix(np.array([[0.0], [1.0], [0.0], [0.0]]))
+    projector = module.zte(spin_system, sps.diags([1.0, 2.0, 3.0, 4.0], format='csc'), rho)
+    assert projector.shape == (4, 1)
+    assert np.array_equal((projector @ projector.conj().T @ rho).toarray(), rho.toarray())
 
 
 def _populated_state(rng):

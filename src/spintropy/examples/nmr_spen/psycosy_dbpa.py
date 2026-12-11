@@ -58,7 +58,7 @@ def psycosy_dbpa():
     inter['coupling']['scalar'][3][3] = 0
 
     # Algorithmic options ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0, 'merge_dim': 500}
 
     # Basis set

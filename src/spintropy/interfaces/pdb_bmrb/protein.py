@@ -43,7 +43,24 @@ Parameters:
              'tcb' for H:[7.00 0.00 -7.00], N:[-125.0 45.0 80.0] ppm
              'pol' for H:[6.66 0.66 -7.33], N:[ -92.4 34.7 57.7] ppm
 
-                           the default is 'tcb'.
+                           the default is 'tcb' without csa_file. When
+                           explicitly set with csa_file, guessed amide
+                           N/H tensors override imported anisotropy,
+                           with a warning.
+
+    options['csa_file']  - character string naming a canonical AFNMR CSA
+                           table in ppm: five # comment lines, followed
+                           by four-line blocks (serial name resname
+                           resnum, then three rows of three numbers).
+                           Tensors must be finite and traceless within
+                           four-decimal rounding. Full non-symmetric
+                           Gaussian printed rows are kept as supplied,
+                           without transposition or symmetrisation.
+                           Every retained atom must match its PDB serial
+                           and labels; unretained table atoms are
+                           allowed. BMRB isotropic shifts are unchanged;
+                           CSA guessing is disabled unless nh_csa is
+                           explicitly specified.
 
 Outputs:
 
@@ -86,11 +103,36 @@ https://spindynamics.org/wiki/index.php?title=protein.m
 
 from __future__ import annotations
 
+import math
+import os
+import re
 import sys as _sys
+import warnings
 
 import numpy as np
 
 from spintropy import guess_csa_pro, guess_j_pro, mlinspace, num2str, read_bmrb, read_pdb_pro, spin as spin_func
+
+# The characters strtrim removes from the ends of the table and of each of its lines
+# KEEP: c13434cedbf8e4ab3e791f
+_TRIMMED_CHARS = (
+    '\t\n\v\f\r\x1c\x1d\x1e\x1f '
+    '\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a'
+    '\u2028\u2029\u205f\u3000'
+)
+
+# The line ends splitlines breaks the table at
+# KEEP: 57cb6736b89ce14b15e9dd
+_LINE_END_RX = re.compile(r'\r\n|[\n\r]')
+
+# The characters strsplit breaks a line at, a run of them counting once
+# KEEP: 6ed7053fd4dd39d6fe0e43
+_FIELD_GAP_RX = re.compile(r'[\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+')
+
+# The decimal and the hexadecimal spellings of a real number that str2double reads
+# DIV: f2da11c60539505a704ca0
+_DECIMAL_RX = re.compile(r'[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?')
+_HEXADECIMAL_RX = re.compile(r'([-+]?0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+))(?:[pP]([-+]?)([0-9]*))?')
 
 
 def protein(pdb_file: str, bmrb_file: str, options: dict | None = None) -> tuple[dict, dict, dict]:
@@ -334,8 +376,11 @@ def protein(pdb_file: str, bmrb_file: str, options: dict | None = None) -> tuple
     # Estimate J-couplings
     scalar_couplings = guess_j_pro(pdb_aa_num, pdb_aa_typ, pdb_atom_id, pdb_coords)
 
-    # Estimate chemical shielding anisotropies
-    csas = guess_csa_pro(pdb_aa_num, pdb_atom_id, pdb_coords, options)
+    # Estimate chemical shielding anisotropies only when requested
+    if 'csa_file' not in options:
+        csas = guess_csa_pro(pdb_aa_num, pdb_atom_id, pdb_coords, options)
+    else:
+        csas = [None] * n_atoms
 
     # Assign isotopes and labels
     isotopes = [None] * n_atoms
@@ -438,11 +483,88 @@ def protein(pdb_file: str, bmrb_file: str, options: dict | None = None) -> tuple
         # Complain and bomb out
         raise ValueError('incorrect value of options.noshift parameter.')
 
+    # Import CSA tensors for retained atoms without changing isotropic shifts
+    if 'csa_file' in options:
+        # Check the canonical five-line header and four-line block layout
+        csa_lines = _read_csa_lines(options['csa_file'])
+        if (
+            (len(csa_lines) < 9)
+            or (not all(line.startswith('#') for line in csa_lines[:5]))
+            or ((len(csa_lines) - 5) % 4 != 0)
+        ):
+            raise ValueError('CSA file must have five # comment lines and four-line atom blocks.')
+
+        # Allocate identifiers and full Gaussian-row tensors
+        nblocks = (len(csa_lines) - 5) // 4
+        csa_ser = [0.0] * nblocks
+        csa_num = [0.0] * nblocks
+        csa_id = [''] * nblocks
+        csa_typ = [''] * nblocks
+        csa_mat = [np.zeros((3, 3)) for _ in range(nblocks)]
+        for n in range(nblocks):
+            # Read the serial number and original PDB labels
+            tokens = _split_fields(csa_lines[4 * n + 5])
+            if len(tokens) != 4:
+                raise ValueError('CSA atom header must contain serial name resname resnum.')
+            csa_ser[n] = _str2double(tokens[0])
+            csa_num[n] = _str2double(tokens[3])
+            csa_id[n] = tokens[1]
+            csa_typ[n] = tokens[2]
+            if (
+                (not np.isfinite(csa_ser[n]))
+                or (csa_ser[n] <= 0)
+                or (csa_ser[n] % 1 != 0)
+                or (not np.isfinite(csa_num[n]))
+                or (csa_num[n] % 1 != 0)
+            ):
+                raise ValueError('CSA atom serial and residue numbers must be finite integers, with positive serials.')
+
+            # Read three complete finite rows without transposition
+            for k in range(3):
+                tokens = _split_fields(csa_lines[4 * n + 6 + k])
+                values = [_str2double(token) for token in tokens]
+                if (len(values) != 3) or (not all(np.isfinite(value) for value in values)):
+                    raise ValueError('CSA tensor rows must contain three finite real numbers.')
+                csa_mat[n][k, :] = values
+
+            # Allow only the trace residual from four-decimal rounding
+            if abs(np.trace(csa_mat[n])) > 1.5e-4 + 3 * np.spacing(np.max(np.abs(np.diag(csa_mat[n])))):
+                raise ValueError('CSA tensors must be traceless within four-decimal rounding.')
+
+        # Reject ambiguous serial numbers rather than merging atoms
+        if len(set(csa_ser)) != nblocks:
+            raise ValueError('CSA file contains duplicate atom serial numbers.')
+        retained = [n for n in range(n_atoms) if subset[n]]
+        if len(set(pdb_ser[n] for n in retained)) != len(retained):
+            raise ValueError('Retained PDB atoms have ambiguous duplicate serial numbers.')
+
+        # Match serials and labels after selection and missing-shift deletion
+        for n in retained:
+            atoms = [block for block in range(nblocks) if csa_ser[block] == pdb_ser[n]]
+            if not atoms:
+                raise ValueError('CSA tensor missing for retained PDB atom ' + num2str(pdb_ser[n]) + '.')
+            atom = atoms[0]
+            if (csa_num[atom] != pdb_aa_num[n]) or (csa_id[atom] != pdb_atom_id[n]) or (csa_typ[atom] != pdb_aa_typ[n]):
+                raise ValueError('CSA labels do not match PDB atom ' + num2str(pdb_ser[n]) + '.')
+            csas[n] = csa_mat[atom]
+
+        # Override only amide N/H tensors that the existing estimator supplies
+        if 'nh_csa' in options:
+            # DIV: 96a68ff9ceee0cb16fd409
+            warnings.warn(
+                "options['nh_csa'] overrides imported amide N/H anisotropy; isotropic shifts are unchanged.",
+                stacklevel=2,
+            )
+            guessed_csa = guess_csa_pro(pdb_aa_num, pdb_atom_id, pdb_coords, options)
+            for n in range(n_atoms):
+                if (pdb_atom_id[n] in {'N', 'H'}) and (guessed_csa[n] is not None):
+                    csas[n] = guessed_csa[n]
+
     # Deuterate specified protons
     if options['deuterate']:
         # Get the gamma ratio
-        _, gamma_2h = spin_func('2H')
-        _, gamma_1h = spin_func('1H')
+        _, gamma_2h, _ = spin_func('2H')
+        _, gamma_1h, _ = spin_func('1H')
         gamma_ratio = gamma_2h / gamma_1h
 
         # Deuteration by PDB ID list
@@ -523,6 +645,45 @@ def protein(pdb_file: str, bmrb_file: str, options: dict | None = None) -> tuple
     return sys, inter, aux
 
 
+def _read_csa_lines(csa_file: str) -> list[str]:
+    """The lines of a CSA table, less the white space at the two ends of the table."""
+
+    # Read the table as text, keeping its line ends as they are in the file
+    with open(csa_file, 'r', encoding='utf-8', errors='replace', newline='') as file_handle:
+        csa_text = file_handle.read()
+
+    # Trim the table and break it into lines
+    return _LINE_END_RX.split(csa_text.strip(_TRIMMED_CHARS))
+
+
+def _split_fields(csa_line: str) -> list[str]:
+    """The fields of one line of a CSA table; a blank line has one empty field."""
+    return _FIELD_GAP_RX.split(csa_line.strip(_TRIMMED_CHARS))
+
+
+def _str2double(field: str) -> float:
+    """The finite real number MATLAB's str2double reads from a field, NaN where it reads none."""
+
+    # Commas are dropped wherever they stand, and so are white space at the two ends and nulls at the far end
+    plain_field = field.replace(',', '').strip(_TRIMMED_CHARS).rstrip('\x00')
+
+    # A decimal number, which may overflow to infinity
+    if _DECIMAL_RX.fullmatch(plain_field) is not None:
+        value = float(plain_field)
+        return value if math.isfinite(value) else math.nan
+
+    # A hexadecimal number, with or without a binary exponent
+    hex_match = _HEXADECIMAL_RX.fullmatch(plain_field)
+    if hex_match is not None:
+        try:
+            return float.fromhex(hex_match.group(1) + 'p' + (hex_match.group(2) or '') + (hex_match.group(3) or '0'))
+        except OverflowError:
+            return math.nan
+
+    # Anything else is not a finite real number
+    return math.nan
+
+
 def _grumble(pdb_file: str, bmrb_file: str, options: dict) -> None:
     """Input validation for protein."""
     if not isinstance(pdb_file, str):
@@ -565,6 +726,17 @@ def _grumble(pdb_file: str, bmrb_file: str, options: dict) -> None:
         raise ValueError("options['noshift'] switch must be specified.")
     elif not isinstance(options['noshift'], str) or options['noshift'] not in {'keep', 'delete'}:
         raise ValueError("options['noshift'] must be 'keep' or 'delete'.")
+    if 'csa_file' in options:
+        if (
+            (not isinstance(options['csa_file'], str))
+            or (len(options['csa_file']) == 0)
+            or (not os.path.isfile(options['csa_file']))
+        ):
+            raise ValueError("options['csa_file'] must name an existing file as a non-empty character string.")
+    if ('nh_csa' in options) and (
+        (not isinstance(options['nh_csa'], str)) or (options['nh_csa'] not in {'tcb', 'bax', 'pol'})
+    ):
+        raise ValueError("options['nh_csa'] must be 'tcb', 'bax', or 'pol'.")
     if isinstance(options['deuterate'], list):
         if not all(isinstance(item, str) for item in options['deuterate']):
             raise ValueError("options['deuterate'] list must contain character strings.")

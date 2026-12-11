@@ -55,7 +55,7 @@ def hetcor_sucrose():
     sys['magnet'] = 5.9
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -86,10 +86,11 @@ def hetcor_sucrose():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 9afaa9f2eb54bd4cfa3486
     spectrum = parfor(
         isotopomer_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hetcor, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, hetcor, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

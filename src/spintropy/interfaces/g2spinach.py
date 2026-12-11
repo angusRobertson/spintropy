@@ -173,6 +173,7 @@ def _grumble(props: dict, particles: list, references: np.ndarray, options: dict
                 raise ValueError('EPR import without an explicit HFC source isotope is not implemented.')
 
             # Name the atom and its metadata when spin() has no gamma for the source isotope
+            # DIV: 219e371859adb1af41f6a0
             try:
                 source_gammas[n] = spin(source_iso)[1]
             except ValueError as exception:
@@ -181,7 +182,9 @@ def _grumble(props: dict, particles: list, references: np.ndarray, options: dict
                         'invalid HFC source isotope ' + source_iso + ' at atom ' + str(n + 1) + '; '
                         'check props.isotopes and props.symbols atom order.'
                     ) from exception
-                if str(exception) == source_iso + ' - no data available in the current NMR literature.':
+                if str(exception) == (
+                    source_iso + " - confirmed spin or signed magnetogyric ratio unavailable; inspect spin('table')."
+                ):
                     raise ValueError(
                         'no spin data for HFC source isotope ' + source_iso + ' at atom ' + str(n + 1) + '; '
                         'check props.isotopes and props.symbols atom order.'
@@ -360,7 +363,7 @@ def g2spinach(
             if 'coupling' not in inter:
                 inter['coupling'] = {'matrix': [[None] * nspins for _ in range(nspins)]}
             for n in range(nspins):
-                mult, gamma = spin(sys['isotopes'][n])
+                mult, gamma, _ = spin(sys['isotopes'][n])
                 I = (mult - 1) / 2
                 # TODO: 03b5b255b692282e08237a
                 if mult > 2 and props['nqi'][index[n]] is not None:

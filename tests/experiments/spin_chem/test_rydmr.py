@@ -31,7 +31,7 @@ def _build_minimal_rp():
     """
     from spintropy import create, basis, assume, hamiltonian, relaxation, kinetics, orientation
 
-    sys = {'magnet': 50e-6, 'isotopes': ['E', 'E', '1H'], 'disable': ['zte'], 'output': 'hush'}
+    sys = {'magnet': 50e-6, 'isotopes': ['E', 'E', '1H'], 'output': 'hush'}
     inter: dict = {'zeeman': {'scalar': [2.0023, 2.0025, 0.0]}}
     # Isotropic hyperfine (Hz), symmetric matrix (both triangles set)
     inter['coupling'] = {'scalar': [[0.0, 0.0, 0.0], [0.0, 0.0, 2.8e7], [0.0, 2.8e7, 0.0]]}

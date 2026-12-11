@@ -70,7 +70,7 @@ def hfc2pms(A: np.ndarray, chi: np.ndarray, isotope: str) -> tuple[float, np.nda
     _grumble(A, chi, isotope)
 
     # Fundamental constants
-    _, gamma_n = spin(isotope)
+    _, gamma_n, _ = spin(isotope)
     hbar = 1.05457173e-34
     mu0 = 4 * np.pi * 1e-7
 

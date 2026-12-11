@@ -63,7 +63,7 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse as sps
 
-from spintropy import report, clean_up, num2str
+from spintropy import Polyadic, report, clean_up, num2str
 
 
 def _identity_channel(mults: np.ndarray, spin: int) -> sps.spmatrix:
@@ -87,10 +87,10 @@ def _identity_channel(mults: np.ndarray, spin: int) -> sps.spmatrix:
 
 def decouple(
     spin_system: dict,
-    L: np.ndarray | sps.spmatrix | None,
+    L: np.ndarray | sps.spmatrix | Polyadic | None,
     rho: np.ndarray | sps.spmatrix | None,
     spins: list[str] | list[int] | list[float] | np.ndarray,
-) -> tuple[np.ndarray | sps.spmatrix | None, np.ndarray | sps.spmatrix | None]:
+) -> tuple[np.ndarray | sps.spmatrix | Polyadic | None, np.ndarray | sps.spmatrix | None]:
     """Analytical decoupling of specified spins."""
 
     # Return if the spin list is empty
@@ -154,9 +154,14 @@ def decouple(
             # Inform the user
             report(spin_system, 'zeroing ' + num2str(np.sum(fp_zero_mask)) + ' rows and columns in the Liouvillian.')
 
-            # Apply the zero mask
+            # Apply the zero mask without opening implicit operators
+            if isinstance(L, Polyadic):
+                P = sps.diags((~fp_zero_mask).astype(float), 0, shape=L.shape, format='csc')
+                P.eliminate_zeros()
+                L = P @ L @ P
+
             # KEEP: 2ba6470cd0a45aa883afa4
-            if sps.issparse(L):
+            elif sps.issparse(L):
                 # Copy into CSC storage with no duplicate elements
                 L = L.tocsc(copy=True)
                 L.sum_duplicates()
@@ -241,7 +246,7 @@ def decouple(
 
 def _grumble(
     spin_system: dict,
-    L: np.ndarray | sps.spmatrix | None,
+    L: np.ndarray | sps.spmatrix | Polyadic | None,
     rho: np.ndarray | sps.spmatrix | None,
     spins: list[str] | list[int] | list[float] | np.ndarray,
 ) -> None:

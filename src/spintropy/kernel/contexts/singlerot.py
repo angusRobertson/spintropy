@@ -97,6 +97,10 @@ Note: arbitrary order rotating frame transformation is supported, inc-
       luding infinite order. See the header of rotframe for further
       information.
 
+With sys['enable'] = ['polyadic'], the Liouville rotor derivative is applied
+by FFT without forming its matrix. The callback must accept a polyadic
+generator; use step or evolution exponential-action propagation.
+
 Translated from singlerot.m
 
 MATLAB implementation author(s):
@@ -123,6 +127,8 @@ import numpy as np
 import scipy.sparse as sps
 
 from spintropy import (
+    Opium,
+    Polyadic,
     report,
     banner,
     assume,
@@ -140,6 +146,7 @@ from spintropy import (
     matload,
     num2str,
 )
+from spintropy.kernel.overloads.polyadic.gpuArray import gpu_array
 
 
 def _singlerot_algorithm(
@@ -209,6 +216,10 @@ def _singlerot_algorithm(
     if formalism in ('sphten-liouv', 'zeeman-liouv'):
         # Assemble the Fokker-Planck evolution generator
         G = clean_up(spin_system, sps.block_diag(H_stack, format='csc') + 1j * M, spin_system['tols']['liouv_zero'])
+
+        # Upload the polyadic once on this worker and reuse its GPU factors
+        if isinstance(G, Polyadic) and 'gpu' in spin_system['sys']['enable']:
+            G = gpu_array(G)
 
         # Run the pulse sequence
         return pulse_sequence(spin_system, localpar, G, R, K)
@@ -342,8 +353,11 @@ def singlerot(
         report(spin_system, 'Fokker-Planck problem dimension:  ' + num2str(spc_dim * spn_dim))
 
         # Make the rotor turning generator
-        rotor_phases, d_dphi = fourdif(spc_dim, 1)
-        M = 2 * np.pi * parameters['rate'] * sps.kron(d_dphi, sps.eye(spn_dim, format='csc'))
+        rotor_phases, d_dphi = fourdif(spin_system, spc_dim, 1)
+        if 'polyadic' in spin_system['sys']['enable']:
+            M = (2 * np.pi * parameters['rate']) * Polyadic([[d_dphi, Opium(spn_dim, 1)]])
+        else:
+            M = 2 * np.pi * parameters['rate'] * sps.kron(d_dphi, sps.eye(spn_dim, format='csc'))
 
         # Project relaxation and kinetics into the FP space
         R = sps.kron(sps.eye(spc_dim, format='csc'), R)
@@ -386,7 +400,7 @@ def singlerot(
 
     elif formalism in ('zeeman-hilb', 'zeeman-wavef'):
         # Hilbert space - get rotor phases
-        rotor_phases = fourdif(spc_dim, 1, compute_dm=False)[0]
+        rotor_phases = fourdif(spin_system, spc_dim, 1, compute_dm=False)[0]
         M = None
 
     else:

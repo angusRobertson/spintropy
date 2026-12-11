@@ -43,6 +43,9 @@ def mas_powder_gly_gridfree():
     # Algorithmic options
     sys['tols'] = {'inter_cutoff': 5.0, 'prox_cutoff': 4.0}
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

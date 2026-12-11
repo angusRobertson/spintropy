@@ -140,13 +140,23 @@ def static_powder_control():
     CLx = np.mean(control['pwr_levels']) * pulse_profile[0, :]
     CLy = np.mean(control['pwr_levels']) * pulse_profile[1, :]
 
+    # The spin system of the test calculation, less the ensemble that optimcon() froze for the optimiser
+    # DIV: 57173920f38ba2b53216e9
+    loop_system = dict(spin_system)
+    loop_system['control'] = {
+        name: field
+        for name, field in spin_system['control'].items()
+        if name not in ('catalog', 'worker_cases', 'invariants', 'drift_slices')
+    }
+
     # Run a test calculation
     fid_optim = np.zeros(500, dtype=complex)
     fid_ideal = np.zeros(500, dtype=complex)
+    # DIV: 57173920f38ba2b53216e9
     fid_optim, fid_ideal = parfor(
         drift_member_echo,
-        range(len(control['drifts'])),
-        (spin_system, control, Dx, Dy, CLx, CLy, rho_init, rho_targ),
+        control['drifts'],
+        (loop_system, {'pulse_dt': control['pulse_dt']}, Dx, Dy, CLx, CLy, rho_init, rho_targ),
         # KEEP: b2750be523daf78fd5ba70
         reduction=lambda accumulator, item: (accumulator[0] + item[0], accumulator[1] + item[1]),
         initial=(fid_optim, fid_ideal),

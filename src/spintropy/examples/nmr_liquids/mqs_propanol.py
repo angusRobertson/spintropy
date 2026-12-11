@@ -69,7 +69,7 @@ def mqs_propanol():
     bas['sym_spins'] = [[0, 1], [2, 3], [4, 5, 6]]
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

@@ -31,9 +31,9 @@ class TestAZeroField:
 class TestANonzeroField:
     def test_the_three_roots_are_matlabs(self):
         expected = [
-            5.0826347425325505e-20,
-            1.9062030982017698e-20 + 5.2605525568889473e-10j,
-            1.906190585052559e-20 - 5.2605525568889462e-10j,
+            5.0826285133163662e-20,
+            1.9062062367496677e-20 + 5.2605525639679817e-10j,
+            1.9061874670257504e-20 - 5.2605525639679817e-10j,
         ]
         tauc = r2csa2tauc(10.0, 200.0, 9.4, '1H')
         assert tauc[0].real == pytest.approx(expected[0].real, rel=1e-12)

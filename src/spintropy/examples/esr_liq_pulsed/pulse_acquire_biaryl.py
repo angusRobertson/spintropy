@@ -73,6 +73,9 @@ def pulse_acquire_biaryl():
     inter['equilibrium'] = 'zero'
     inter['damp_rate'] = 5e5
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

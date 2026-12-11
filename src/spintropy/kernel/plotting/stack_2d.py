@@ -122,14 +122,14 @@ def stack_2d(
     # Convert the units
     axis_units = parameters['axis_units']
     if axis_units == 'ppm':
-        _, gamma_f1 = spin(parameters['spins'][0])
-        _, gamma_f2 = spin(parameters['spins'][1])
+        _, gamma_f1, _ = spin(parameters['spins'][0])
+        _, gamma_f2, _ = spin(parameters['spins'][1])
         axis_f1 = 1e6 * (2 * np.pi) * axis_f1 / (gamma_f1 * spin_system['inter']['magnet'])
         axis_f2 = 1e6 * (2 * np.pi) * axis_f2 / (gamma_f2 * spin_system['inter']['magnet'])
         axis_f1_label = f'F1: {parameters["spins"][0]} chemical shift / ppm'
         axis_f2_label = f'F2: {parameters["spins"][1]} chemical shift / ppm'
     elif axis_units == 'Gauss':
-        _, gamma_e = spin('E')
+        _, gamma_e, _ = spin('E')
         axis_f1 = 10000 * (spin_system['inter']['magnet'] - 2 * np.pi * axis_f1 / gamma_e)
         axis_f2 = 10000 * (spin_system['inter']['magnet'] - 2 * np.pi * axis_f2 / gamma_e)
         axis_f1_label = 'F1: magnetic induction / Gauss'

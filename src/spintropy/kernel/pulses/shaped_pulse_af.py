@@ -64,6 +64,12 @@ Note: make it dead certain that your frequency has the correct
       from your intended location. This is the principal source
       of bugs when using this function.
 
+With polyadics enabled, expv and evolution use an implicit FFT
+phase derivative. The expm method retains an explicit phase
+derivative and requires materialisable L0, Lx, and Ly. Action-only
+Fourier-flow backgrounds are rejected; disable polyadics before
+constructing the background when an explicit propagator is needed.
+
 Translated from shaped_pulse_af.m
 
 MATLAB implementation author(s):
@@ -154,8 +160,14 @@ def shaped_pulse_af(
     report(spin_system, f'state vector stack size         {num2str(stk_dim)}')
     report(spin_system, f'Fokker-Planck problem dimension {num2str(spc_dim * spn_dim)}')
 
-    # Compute RF phases and Fourier derivative operator
-    phases, d_dphi = fourdif(spc_dim, 1)
+    # Select the phase derivative without changing explicit propagation
+    use_poly = 'polyadic' in spin_system['sys']['enable'] and method != 'expm'
+    deriv_system = spin_system
+    if method == 'expm':
+        deriv_system = dict(spin_system)
+        deriv_system['sys'] = dict(spin_system['sys'])
+        deriv_system['sys']['enable'] = [option for option in spin_system['sys']['enable'] if option != 'polyadic']
+    phases, d_dphi = fourdif(deriv_system, spc_dim, 1)
 
     # Add the overall phase
     phases = phases + rf_phi
@@ -172,7 +184,7 @@ def shaped_pulse_af(
     M = Polyadic([[d_dphi, Opium(spn_dim, 1)]])
 
     # Inflate polyadic representations
-    if 'polyadic' not in spin_system['sys']['enable']:
+    if not use_poly:
         F0 = F0.inflate().astype(complex, copy=False)
         F1 = F1.inflate().astype(complex, copy=False)
         M = M.inflate().astype(complex, copy=False)

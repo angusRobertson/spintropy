@@ -47,7 +47,7 @@ def pdsd_simple():
     bas = {'formalism': 'sphten-liouv', 'approximation': 'none'}
 
     # Algorithmic options ('gpu' may be added to the list)
-    sys['enable'] = ['prop_cache']
+    sys['enable'] = ['zte', 'prop_cache']
 
     # Create the spin system structure
     spin_system = create(sys, inter)

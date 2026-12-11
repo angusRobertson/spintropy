@@ -46,7 +46,7 @@ def hmbc_camphor():
     sys['magnet'] = 14.1
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -77,10 +77,11 @@ def hmbc_camphor():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 3d35723dbc5cb7b8e455dc
     spectrum = parfor(
         isotopomer_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hmbc, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, hmbc, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

@@ -1,5 +1,16 @@
 # Relaxation, equilibrium, kinetics, and orientational averaging
 
+## Contents
+
+- [Selecting a relaxation theory](#selecting-a-relaxation-theory)
+- [Redfield theory](#redfield-theory)
+- [User-supplied rates](#user-supplied-rates)
+- [Scalar relaxation](#scalar-relaxation)
+- [Which terms of R survive](#which-terms-of-r-survive)
+- [Thermal equilibrium and temperature](#thermal-equilibrium-and-temperature)
+- [Chemical kinetics](#chemical-kinetics)
+- [Powder grids](#powder-grids)
+
 Relaxation and chemical kinetics enter the Liouvillian as dissipative
 generators:
 
@@ -19,7 +30,10 @@ rates have no effect there.
 `inter['relaxation']` is a list of strings and more than one may be
 given. The accepted set is exactly `'damp'`, `'t1_t2'`, `'redfield'`,
 `'lindblad'`, `'nottingham'`, `'weizmann'`, `'SRFK'`, `'SRSK'`; anything
-else is refused by `create`. If the field is absent, `R` is zero.
+else is refused by `create`. If the field is absent, `R` is zero only when
+there are also no dissipative bosonic modes. Mode damping or dephasing can
+contribute automatically; see `kernel/relaxation.py` and
+`kernel/utilities/rlx_modes.py`.
 
 | Theory | Physical model | Required inputs | Typical use |
 |---|---|---|---|
@@ -250,6 +264,18 @@ applied by `state(spin_system, 'Lz', '1H', 'chem')`. In the example above the
 species are at exchange equilibrium, their concentrations in inverse ratio
 to the forward and backward rates. `equilibrate(K, c0)` returns the
 equilibrium concentrations of the linear network `dc/dt = K @ c`.
+
+For a compact exchange-plus-quadrupolar-relaxation demonstration, see
+`kinetics/uf6_collisions.py`. It sweeps the forward collision rate while
+holding the reverse lifetime and rotational correlation time fixed,
+recomputes stationary populations, and uses chemical-population-weighted
+excitation. The full laboratory-frame `slowpass` calculation leaves ZTE off
+by default and plots individually peak-normalised spectra. Its
+representative F/U pair and phenomenological distorted state are not a full
+UF6 molecule or calibrated liquid-state prediction. Keep collision
+frequency, distorted-state lifetime, and rotational correlation time
+separate when adapting this model; scaling both exchange rates preserves
+populations but is a different physical scan.
 
 Magnetisation transport between individual spins, as opposed to conversion
 between whole species, uses a different pair of fields:

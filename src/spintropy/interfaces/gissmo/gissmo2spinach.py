@@ -128,7 +128,7 @@ def gissmo2spinach(filename: str, subsystem: int = 1) -> tuple[dict, dict]:
             if child.text is None:
                 raise ValueError('gissmo2spinach: <field_strength> element has no text content.')
             freq_mhz = float(child.text.strip())
-            _, gamma_h = spin('1H')
+            _, gamma_h, _ = spin('1H')
             sys['magnet'] = 2 * np.pi * 1e6 * freq_mhz / gamma_h
             print('found magnet induction')
             found_magnet = True

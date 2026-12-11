@@ -549,15 +549,9 @@ def tolerances(spin_system: dict, sys: dict) -> tuple[dict, dict]:
     # Paranoia switches
     # DIV: b684d499948d5ab26eea84
     if paranoia:
-        # Make sure zero track elimination is disabled
-        if 'disable' not in spin_system['sys']:
-            spin_system['sys']['disable'] = []
-        if 'zte' not in spin_system['sys']['disable']:
-            spin_system['sys']['disable'].append('zte')
-
-        # Make sure operator, Hamiltonian, and propagator caching is not enabled
+        # Disable zero track elimination and operator, Hamiltonian, and propagator caching
         spin_system['sys']['enable'] = [
-            e for e in spin_system['sys']['enable'] if e not in ('op_cache', 'prop_cache', 'ham_cache')
+            e for e in spin_system['sys']['enable'] if e not in ('zte', 'op_cache', 'prop_cache', 'ham_cache')
         ]
 
     # Catch unparsed options

@@ -37,7 +37,7 @@ def sat_rec_strychnine():
     sys['tols'] = {'prox_cutoff': 5.0}
 
     # Greedy parallelisation
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Relaxation theory parameters
     inter['relaxation'] = ['redfield']

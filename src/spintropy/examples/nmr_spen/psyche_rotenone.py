@@ -95,7 +95,7 @@ def psyche_rotenone():
 
     # Algorithmic options ('gpu' may be added to the list)
     sys['disable'] = ['pt', 'colorbar']
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

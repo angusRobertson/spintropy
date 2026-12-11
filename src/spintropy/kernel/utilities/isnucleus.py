@@ -32,44 +32,29 @@ from __future__ import annotations
 def isnucleus(spin_spec: str) -> bool:
     """Returns True if the specification is a nucleus.
 
-    A nucleus is defined by exclusion: any spin specification that
-    is not an electron, cavity mode, phonon mode, transmon, ghost,
-    neutron or muon. The check examines both the first character
-    and the full string against known non-nuclear types.
-
     Parameters
     ----------
     spin_spec : str
-        A Spinach particle specification string.
+        A particle specification string.
 
     Returns
     -------
-    bool
-        True if the particle is a nucleus, False otherwise.
+    verdict : bool
+        True for a nucleus, False otherwise.
     """
 
     # Check consistency
     _grumble(spin_spec)
 
-    # A simple name matching check
-    if spin_spec[0] in {'E', 'C', 'V', 'T'} or spin_spec in {'G', 'E', 'N', 'M'}:
-        verdict = False
-    else:
-        verdict = True
+    # Valid physical nuclear labels begin with their mass number
+    # DIV: 40450824f37fa3c7ed4725
+    verdict = '0' <= spin_spec[0] <= '9'
 
     return verdict
 
 
 def _grumble(spin_spec: str) -> None:
-    """Input validation for isnucleus.
-
-    Parameters
-    ----------
-    spin_spec : str
-        A Spinach particle specification string.
-    """
-
-    # Ensure spin_spec is a string
+    """Consistency enforcement."""
     if not isinstance(spin_spec, str):
         raise ValueError('spin_spec must be a character string.')
 

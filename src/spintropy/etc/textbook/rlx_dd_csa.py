@@ -90,8 +90,8 @@ def rlx_dd_csa(
     _grumble(B0, tau_c, isotopes, deltas, coords)
 
     # Carrier frequencies
-    _, gamma_A = spin(isotopes[0])
-    _, gamma_B = spin(isotopes[1])
+    _, gamma_A, _ = spin(isotopes[0])
+    _, gamma_B, _ = spin(isotopes[1])
     omegaA = B0 * (1 + np.trace(1e-6 * deltas[0]) / 3) * gamma_A
     omegaB = B0 * (1 + np.trace(1e-6 * deltas[1]) / 3) * gamma_B
 
@@ -199,8 +199,8 @@ def _grumble(
         c = np.asarray(c)
         if not np.isrealobj(c) or c.ndim > 1 or c.size != 3 or not np.all(np.isfinite(c)):
             raise ValueError('coords must be a two-element list of finite real 1x3 vectors.')
-    mult_a, _ = spin(isotopes[0])
-    mult_b, _ = spin(isotopes[1])
+    mult_a, _, _ = spin(isotopes[0])
+    mult_b, _, _ = spin(isotopes[1])
     if mult_a != 2 or mult_b != 2:
         raise ValueError('this function only supports spin-1/2 particles.')
 

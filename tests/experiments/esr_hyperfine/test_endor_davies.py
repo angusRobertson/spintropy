@@ -99,8 +99,8 @@ def _fake_operator(spin_system, opspec, spins):
 
 
 def _fake_spin(name):
-    """Stand-in for spin(): (multiplicity, gamma), with a tame gamma."""
-    return 2, 0.5
+    """Stand-in for spin(): (multiplicity, gamma, data), with a tame gamma and no data."""
+    return 2, 0.5, None
 
 
 def _pid_algorithm(n):

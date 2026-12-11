@@ -70,6 +70,9 @@ def odnp_liquid_2():
     inter['temperature'] = 298
     inter['tau_c'] = [10e-12]
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

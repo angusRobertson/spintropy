@@ -36,7 +36,7 @@ def hmbc_cyprinol():
     sys['magnet'] = 11.7
 
     # Algorithmic options
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
     sys['tols'] = {'prox_cutoff': 4.0}
 
     # Basis set
@@ -67,10 +67,11 @@ def hmbc_cyprinol():
     spectrum = np.zeros((parameters['zerofill'][1], parameters['zerofill'][0]), dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: 31477c71b17e358d064914
     spectrum = parfor(
         isotopomer_fid,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, hmbc, [['cos'], ['cos']]),
+        subsystems,
+        (bas, parameters, spin_system, hmbc, [['cos'], ['cos']]),
         reduction=operator.add,
         initial=spectrum,
     )

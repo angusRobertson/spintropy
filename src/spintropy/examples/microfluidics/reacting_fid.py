@@ -6,9 +6,10 @@ The examples cannot hold this function themselves. A runner may exec an
 example into a bare dict that never enters sys.modules, so a def in it has
 no importable qualified name and parfor() cannot pickle it out to a worker.
 
-The loop item n is the acquisition time in seconds: the loop in
-reacting_nmr runs over the acquisition seconds themselves, and the item
-both selects the initial condition and opens the timing grid.
+The loop item is one acquisition: its time n in seconds, which opens the
+timing grid, and the column of the spin state trajectory at that time, which
+is the initial condition. reacting_nmr picks the column, so the item holds
+the one state the acquisition starts from.
 
 This body does NOT merge with flow_cell_fid, which sits beside it in this
 directory, and it does NOT merge with diels_alder_fid, whose text is nearly
@@ -17,18 +18,17 @@ that one has one channel and two.
 
 Syntax:
 
-    current_fid = reacting_fid(n, spin_traj, chem_time_grid, spin_system,
-                               Hy, parameters, nmr_dt, H, R, G1, G2, Hp,
-                               k1, k2, A, B)
+    current_fid = reacting_fid(acquisition, spin_system, Hy, parameters,
+                               nmr_dt, H, R, G1, G2, Hp, k1, k2, A, B)
 
 Parameters:
 
-    n              - acquisition time, seconds
-
-    spin_traj      - spin state trajectory over
-                     the chemistry time grid
-
-    chem_time_grid - chemistry time grid, seconds
+    acquisition    - two-element tuple: the acqui-
+                     sition time n, seconds, and
+                     the spin state at that time,
+                     an N x 1 column of the tra-
+                     jectory over the chemistry
+                     time grid
 
     spin_system    - spin system object
 
@@ -75,21 +75,16 @@ from spintropy import hdot, report, step
 from spintropy.kernel.backend import is_gpu, to_cpu, to_gpu
 
 
-def reacting_fid(n, spin_traj, chem_time_grid, spin_system, Hy, parameters, nmr_dt, H, R, G1, G2, Hp, k1, k2, A, B):
+def reacting_fid(acquisition, spin_system, Hy, parameters, nmr_dt, H, R, G1, G2, Hp, k1, k2, A, B):
     """
     One acquisition time's free induction decay in the reacting mixture.
 
     Parameters
     ----------
-    n : int
-        Acquisition time, in seconds.
-
-    spin_traj : ndarray
-        Spin state trajectory, one column per point of
-        ``chem_time_grid``.
-
-    chem_time_grid : ndarray
-        Chemistry time grid, in seconds.
+    acquisition : tuple
+        The acquisition time ``n``, in seconds, and the spin state at
+        that time: an N x 1 column of the spin state trajectory over
+        the chemistry time grid.
 
     spin_system : dict
         Spin system object.
@@ -127,10 +122,8 @@ def reacting_fid(n, spin_traj, chem_time_grid, spin_system, Hy, parameters, nmr_
         ``parameters['nsteps'] + 1`` complex points.
     """
 
-    # Pull the initial condition at time n
-    # DIV: 38dc2eb5a9a2ef52f8d428
-    idx = np.argmin(np.abs(chem_time_grid - n))
-    eta = spin_traj[:, [idx]]
+    # Pull the acquisition time and the initial condition at that time
+    n, eta = acquisition
 
     # Apply the excitation pulse
     eta = step(spin_system, Hy, eta, np.pi / 2)

@@ -131,12 +131,22 @@ def mas_powder_control():
     pulse_x = np.mean(control['pwr_levels']) * np.cos(pulse)
     pulse_y = np.mean(control['pwr_levels']) * np.sin(pulse)
 
+    # The spin system of the averaging loop, less the ensemble that optimcon() froze for the optimiser
+    # DIV: 2136796084e231b421c5c6
+    loop_system = dict(spin_system)
+    loop_system['control'] = {
+        name: field
+        for name, field in spin_system['control'].items()
+        if name not in ('catalog', 'worker_cases', 'invariants', 'drift_slices')
+    }
+
     # Average over the systems
     fid = np.zeros(len(control['drifts']))
+    # DIV: 2136796084e231b421c5c6
     fid[:] = parfor(
         drift_member_fidelity,
-        range(len(control['drifts'])),
-        (spin_system, control, pulse_x, pulse_y, rho_init, rho_targ),
+        control['drifts'],
+        (loop_system, {key: control[key] for key in ('operators', 'pulse_dt')}, pulse_x, pulse_y, rho_init, rho_targ),
     )
 
     # Report fidelity

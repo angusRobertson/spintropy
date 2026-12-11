@@ -104,12 +104,12 @@ def test_a_nested_polyadic_is_cleaned_through_its_own_call():
 
 
 def test_a_number_as_a_core_is_cleaned():
-    """`polyadic({{H,H}})-(3+1e-12)`, whose second term is a number."""
+    """`polyadic({{H,-(3+1e-12)}})`, whose second core is a number."""
 
-    answer = clean_up(_system(), Polyadic([[NOISY, NOISY]]) - (3 + 1e-12), TOL)
+    answer = clean_up(_system(), Polyadic([[NOISY, -(3 + 1e-12)]]), TOL)
     assert isinstance(answer, Polyadic)
-    assert len(answer.cores) == 2
-    assert answer.cores[1][0] == pytest.approx(-3.0, abs=1e-15)
+    assert len(answer.cores[0]) == 2
+    assert answer.cores[0][1] == pytest.approx(-3.0, abs=1e-15)
     assert np.array_equal(answer.cores[0][0], CLEAN)
 
 
@@ -195,3 +195,38 @@ def test_a_big_sparse_matrix_stays_sparse():
     answer = clean_up(_system(), operand, TOL)
     assert sps.issparse(answer)
     assert answer.nnz == 300
+
+
+def _implicit_core():
+    """An implicit core that applies NOISY."""
+    return {'action': lambda x: NOISY @ x, 'adjoint': lambda x: NOISY.T @ x, 'dims': [2, 2]}
+
+
+def test_an_implicit_core_is_left_alone_and_its_neighbours_are_cleaned():
+    """`clean_up(spin_system,polyadic({{core,H}}),tol)`: MATLAB's first core is still the function handle."""
+
+    polyadic = Polyadic([[_implicit_core(), NOISY]])
+    action = polyadic.cores[0][0]
+
+    answer = clean_up(_system(), polyadic, TOL)
+
+    assert answer.cores[0][0] is action
+    assert answer.core_dims == [[[2, 2], None]]
+    assert np.array_equal(answer.cores[0][1], CLEAN)
+    assert np.array_equal(answer @ np.ones((4, 1)), np.kron(NOISY, CLEAN) @ np.ones((4, 1)))
+
+
+def test_a_polyadic_of_one_implicit_core_comes_back_whole():
+    """Nothing in it can be cleaned, and nothing is refused."""
+
+    answer = clean_up(_system(), Polyadic([[_implicit_core()]]), TOL)
+
+    assert isinstance(answer, Polyadic)
+    assert callable(answer.cores[0][0])
+
+
+def test_a_callable_on_its_own_is_refused():
+    """`clean_up(spin_system,@sin,-1)`, as MATLAB refused it: 'A must be numeric.'"""
+
+    with pytest.raises(ValueError, match='A must be numeric'):
+        clean_up(_system(), np.sin, -1)

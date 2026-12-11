@@ -230,3 +230,73 @@ class TestTheCallersPolyadic:
         assert middle.cores[0][0] is innermost
         second = inflate(outer)
         np.testing.assert_array_equal(first.toarray(), second.toarray())
+
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def test_an_implicit_core_cannot_be_materialised():
+    """`inflate(small)`, as MATLAB refused it."""
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        inflate(Polyadic([[_implicit()]]))
+
+
+def test_a_nested_implicit_core_is_refused():
+    """A nested polyadic is inflated by the same function, as a core and as an affix."""
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        inflate(Polyadic([[A, Polyadic([[_implicit()]])]]))
+
+    outer = Polyadic([[np.eye(3)]])
+    outer.prefix = [Polyadic([[_implicit()]])]
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        inflate(outer)
+
+
+def test_a_scalar_prefix_of_a_one_by_one_polyadic_inflates_to_a_sparse_matrix():
+    """`inflate(prefix(2,polyadic({{3}})))` is a sparse 6 in MATLAB: the opium the product leaves is materialised."""
+    from spintropy.kernel.overloads.polyadic.prefix import prefix
+
+    left = inflate(prefix(2, Polyadic([[np.array([[3.0]])]])))
+
+    assert sps.issparse(left)
+    assert left.shape == (1, 1)
+    assert left.toarray()[0, 0] == 6.0
+
+
+def test_a_scalar_suffix_of_a_one_by_one_polyadic_inflates_to_a_sparse_matrix():
+    """`inflate(suffix(polyadic({{3}}),2))` is a sparse 6 in MATLAB."""
+    from spintropy.kernel.overloads.polyadic.suffix import suffix
+
+    right = inflate(suffix(Polyadic([[np.array([[3.0]])]]), 2))
+
+    assert sps.issparse(right)
+    assert right.toarray()[0, 0] == 6.0
+
+
+def test_an_opium_prefix_of_a_matrix_polyadic_stays_sparse():
+    """`inflate(prefix(opium(2,3),polyadic({{[1 2;3 4]}})))` is sparse, three times the matrix, in MATLAB."""
+    from spintropy.kernel.overloads.polyadic.prefix import prefix
+
+    answer = inflate(prefix(Opium(2, 3), Polyadic([[A]])))
+
+    assert sps.issparse(answer)
+    assert np.array_equal(answer.toarray(), 3 * A)
+
+
+@pytest.mark.parametrize('side', ['prefix', 'suffix'])
+def test_an_opium_left_by_an_affix_product_is_materialised(side):
+    """An opium of dimension 3 set beside a 1x1 core, past the checks of `prefix` and `suffix`: the product of the
+    opium with the one-element sum is an opium, and `inflate` hands it back as the sparse matrix it stands for.
+    MATLAB R2025b gives a 3x3 sparse 6*I on either side."""
+    polyadic = Polyadic([[np.array([[3.0]])]])
+    setattr(polyadic, side, [Opium(3, 2)])
+
+    answer = inflate(polyadic)
+
+    assert sps.issparse(answer)
+    assert np.array_equal(answer.toarray(), 6 * np.eye(3))

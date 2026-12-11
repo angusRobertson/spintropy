@@ -58,7 +58,7 @@ def distortions_figure_1():
     wave, _, _ = fapt2sfo(fapt, time_grid)
 
     # Convert waveform to mT
-    _, gamma_H = spin('1H')
+    _, gamma_H, _ = spin('1H')
     wave = 1e3 * wave / gamma_H
 
     # Apply a cascade of two single-pole filters

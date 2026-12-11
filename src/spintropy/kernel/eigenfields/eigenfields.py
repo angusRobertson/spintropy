@@ -136,7 +136,7 @@ def eigenfields(
     window = np.asarray(parameters['window'], dtype=float).ravel()
 
     # Get frequency gap tolerance in rad/s
-    _, gamma_e = spin('E')
+    _, gamma_e, _ = spin('E')
     frq_gap_tol = abs(gamma_e * pp_tol)
 
     # Cubic spline root tolerance

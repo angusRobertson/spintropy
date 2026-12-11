@@ -40,6 +40,7 @@ from spintropy import Opium, Polyadic
 from spintropy.kernel.overloads.polyadic.full import full
 from spintropy.kernel.overloads.polyadic.prefix import prefix
 from spintropy.kernel.overloads.polyadic.suffix import suffix
+import pytest
 
 A2 = np.array([[1.0, 2.0], [3.0, 4.0]])
 B2 = np.array([[0.0, 1.0], [1.0, 0.0]])
@@ -115,3 +116,44 @@ def test_full_leaves_its_argument_untouched():
     full(p)
 
     assert p.cores[0][0] is inner
+
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def test_an_implicit_core_cannot_be_materialised():
+    """`full(small)`, as MATLAB refused it."""
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        full(Polyadic([[_implicit()]]))
+
+
+def test_an_implicit_core_in_a_later_term_is_refused_too():
+    """Every term is looked at before any product is opened."""
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        full(Polyadic([[A23], [_implicit()]]))
+
+
+def test_a_nested_implicit_core_is_refused():
+    """A nested polyadic is opened by the same function, as a core and as an affix."""
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        full(Polyadic([[A2, Polyadic([[_implicit()]])]]))
+
+    outer = Polyadic([[np.eye(3)]])
+    outer.prefix = [Polyadic([[_implicit()]])]
+    with pytest.raises(ValueError, match='function handle cores cannot be materialised'):
+        full(outer)
+
+
+def test_a_scalar_affix_is_opened_as_a_scaled_identity():
+    """`full(prefix(2,polyadic({{[1 2;3 4]}})))` is `[2 4;6 8]` in MATLAB, and an opium suffix of
+    coefficient 3 gives three times the matrix."""
+    from spintropy.kernel.overloads.polyadic.prefix import prefix
+    from spintropy.kernel.overloads.polyadic.suffix import suffix
+
+    assert np.array_equal(full(prefix(2, Polyadic([[A2]]))), 2 * A2)
+    assert np.array_equal(full(suffix(Polyadic([[A2]]), Opium(2, 3))), 3 * A2)

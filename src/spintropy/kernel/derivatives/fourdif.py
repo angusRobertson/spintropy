@@ -1,25 +1,28 @@
 """
-The function x, DM = fourdif(N, m) computes the m'th derivative
+The function computes the m'th derivative
 Fourier spectral differentiation matrix on grid with N equispa-
 ced points in [0,2pi). Syntax:
 
-    x, DM = fourdif(N, m, compute_dm=True)
+    x, DM = fourdif(spin_system, N, m, compute_dm=True)
 
 Parameters:
 
-    N          - dimension of differentiation matrix
+    spin_system - Spinach system with the sys['enable'] option list
 
-    m          - derivative order
+    N           - dimension of differentiation matrix
 
-    compute_dm - keyword, whether to compute the differentiation
-                 matrix, True by default
+    m           - derivative order
+
+    compute_dm  - keyword, whether to compute the differentiation
+                  matrix, True by default
 
 Outputs:
 
-    x          - equispaced points 0, 2*pi/N, 4*pi/N, ... , (N-1)*2*pi/N
+    x           - equispaced points 0, 2*pi/N, 4*pi/N, ... , (N-1)*2*pi/N
 
-    DM         - m-th order differentiation matrix, None when
-                 compute_dm is False
+    DM          - m-th order differentiation matrix, or an implicit polyadic
+                  when spin_system['sys']['enable'] contains the polyadic
+                  option, None when compute_dm is False
 
 Explicit formulae are used to compute the matrices for m=1 and
 m=2. A discrete Fourier approach is employed for m>2. The prog-
@@ -28,6 +31,12 @@ toeplitz() function to create the matrix.
 
 For m=1 and 2 the code implements a "flipping trick" to improve
 accuracy as suggested in http://dx.doi.org/10.1137/0916073
+
+The polyadic option uses inverse FFT, a numeric CPU diagonal
+multiplier, and FFT factors with normalised adjoints. On even
+grids, odd derivatives annihilate the Nyquist mode; even ones
+retain it. Scale DM by (2*pi/extent)^m for another period. Upload
+the polyadic once with gpu_array for GPU actions; do not inflate it.
 
 Translated from fourdif.m
 
@@ -47,22 +56,46 @@ https://spindynamics.org/wiki/index.php?title=fourdif.m
 
 from __future__ import annotations
 
+import functools
+
 import numpy as np
+import scipy.sparse as sps
 from scipy.linalg import toeplitz
-from spintropy import add_citation
+from spintropy import Polyadic, add_citation, fftdiff
+
+
+def _fft_columns(x: np.ndarray) -> np.ndarray:
+    """Forward discrete Fourier transform of each column."""
+    return np.fft.fft(x, axis=0)
+
+
+def _ifft_columns(x: np.ndarray) -> np.ndarray:
+    """Inverse discrete Fourier transform of each column."""
+    return np.fft.ifft(x, axis=0)
+
+
+def _fft_columns_adjoint(npoints: int, x: np.ndarray) -> np.ndarray:
+    """Adjoint of the forward transform: the inverse transform times the point count."""
+    return npoints * np.fft.ifft(x, axis=0)
+
+
+def _ifft_columns_adjoint(npoints: int, x: np.ndarray) -> np.ndarray:
+    """Adjoint of the inverse transform: the forward transform over the point count."""
+    return np.fft.fft(x, axis=0) / npoints
 
 
 @add_citation('Don1995', 'Chebyshev collocation differentiation matrices')
 def fourdif(
-    N: int,
-    m: int,
+    spin_system: dict,
+    N: int | float | np.integer | np.floating,
+    m: int | float | np.integer | np.floating,
     *,
     compute_dm: bool = True,
-) -> tuple[np.ndarray, np.ndarray | None]:
+) -> tuple[np.ndarray, np.ndarray | Polyadic | None]:
     """Returns Fourier spectral differentiation matrix and grid points."""
 
     # Check consistency
-    _grumble(N, m, compute_dm)
+    _grumble(spin_system, N, m, compute_dm)
 
     # The grumble admits whole-number floats, but array extents need integers
     N = int(N)
@@ -75,6 +108,33 @@ def fourdif(
     if not compute_dm:
         return x, None
 
+    # Implicit differentiation matrix
+    if 'polyadic' in spin_system['sys']['enable']:
+        # Build the spectral multiplier once on CPU
+        mult = fftdiff(m, N, 2 * np.pi / N)
+        if (N % 2 == 0) and (m % 2 == 1):
+            mult[N // 2] = 0
+        mult = sps.diags(mult, 0, shape=(N, N), format='csc')
+        mult.eliminate_zeros()
+
+        # Define transforms and their normalised adjoints
+        # DIV: 6a25bb387c9ba9e8200ccb
+        fft_core = {
+            'action': _fft_columns,
+            'adjoint': functools.partial(_fft_columns_adjoint, N),
+            'dims': [N, N],
+        }
+        ifft_core = {
+            'action': _ifft_columns,
+            'adjoint': functools.partial(_ifft_columns_adjoint, N),
+            'dims': [N, N],
+        }
+
+        # Compose inverse FFT, multiplication, and FFT factors
+        DM = Polyadic([[ifft_core]]) @ Polyadic([[mult]]) @ Polyadic([[fft_core]])
+
+        return x, DM
+
     # Grid spacing
     h = 2 * np.pi / N
 
@@ -83,7 +143,6 @@ def fourdif(
 
     # Half-lengths of the column, floor((N-1)/2) and ceil((N-1)/2)
     n1 = (N - 1) // 2
-    n2 = -(-N // 2)
     n2 = int(np.ceil((N - 1) / 2))
 
     if m == 0:
@@ -148,16 +207,26 @@ def fourdif(
 
 
 def _grumble(
-    N: int,
-    m: int,
+    spin_system: dict,
+    N: int | float | np.integer | np.floating,
+    m: int | float | np.integer | np.floating,
     compute_dm: bool,
 ) -> None:
     """Input validation for fourdif."""
 
-    if not np.isscalar(N) or not np.isreal(N) or N < 1 or N != int(N):
+    if (
+        not isinstance(spin_system, dict)
+        or 'sys' not in spin_system
+        or not isinstance(spin_system['sys'], dict)
+        or 'enable' not in spin_system['sys']
+        or not isinstance(spin_system['sys']['enable'], list)
+    ):
+        raise ValueError('spin_system.sys.enable must be a list of option names.')
+
+    if not np.isscalar(N) or not np.isreal(N) or not np.isfinite(N) or N < 1 or N != int(N):
         raise ValueError('N must be a positive real integer')
 
-    if not np.isscalar(m) or not np.isreal(m) or m < 1 or m != int(m):
+    if not np.isscalar(m) or not np.isreal(m) or not np.isfinite(m) or m < 1 or m != int(m):
         raise ValueError('m must be a positive real integer')
 
     if not isinstance(compute_dm, bool):

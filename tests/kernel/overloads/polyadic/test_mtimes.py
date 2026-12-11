@@ -67,6 +67,24 @@ gate and its four guarantees:
   skips where they do not;
 - the module's lock is free after the product, an error in a term included,
   and no thread outlives the call.
+
+A product with a single-precision operand is single precision
+(`DIV: 4913eb9992d489554ebabf`). MATLAB R2025b returned class single for each of
+the thirty products of `SINGLE_PRODUCTS`: a single block, core, prefix, suffix
+or opium coefficient, a single number that scaled the polyadic first, and a
+single core merged into another. NumPy promotes a single beside a double to
+double, so the class `TestSinglePrecision` holds the data type of each product
+to MATLAB's, real or complex as MATLAB's was, and its values to the exact
+integer product, four of them also to the numbers MATLAB returned. It also
+holds the data types of the cores a single number or a merge leaves behind
+(`KEEP: 62ffd215278efde801e190`, `KEEP: 348b5e49959f275fa6000f`), that a double
+number leaves a single core single, as MATLAB's double times single is single,
+and a double core double, term by term, and that a product of doubles stays
+double.
+
+A zero that lands in a sparse core kills its term, because the term is tested
+for non-zero elements, as MATLAB's `nnz` counts them, and not for the entries
+SciPy stores: a SciPy matrix times zero keeps them.
 """
 
 from __future__ import annotations
@@ -87,6 +105,8 @@ import spintropy.kernel.utilities.parallel as parallel_module
 from _device_standin import DeviceArray, install_cupy_backend, install_device_backend
 from spintropy import Opium, Polyadic
 from spintropy.kernel.overloads.polyadic.mtimes import mtimes
+from spintropy.kernel.overloads.polyadic.prefix import prefix
+from spintropy.kernel.overloads.polyadic.suffix import suffix
 
 # The matrices of the measured MATLAB product M*P in the module docstring
 A2 = np.array([[1.0, 2.0], [3.0, 4.0]])
@@ -356,13 +376,40 @@ def test_a_complex_1x1_array_keeps_its_imaginary_part(two_term_polyadic):
     assert np.array_equal(_dense(mtimes(two_term_polyadic, scalar)), _dense(two_term_polyadic) * (1.5 - 2.0j))
 
 
-def test_a_0d_array_scales_a_polyadic_of_one_column_or_one_row():
-    """A 0-d array has no full-matrix branch to fall back on, at any size of polyadic."""
+def test_a_0d_array_on_the_left_scales_a_polyadic_of_one_row():
+    """A 0-d array on the left is a number at any size of polyadic, as `2*polyadic({{[1 2],[1 0]}})` is in MATLAB."""
+    row = Polyadic([[np.array([[1.0, 2.0]]), np.array([[1.0, 0.0]])]])
+
+    product = mtimes(np.array(2.0), row)
+
+    assert isinstance(product, Polyadic)
+    assert np.array_equal(_dense(product), np.array([[2.0, 0.0, 4.0, 0.0]]))
+
+
+@pytest.mark.parametrize(
+    'scalar',
+    [2.0, np.float64(2.0), np.array(2.0), np.array([[2.0]]), sps.csr_matrix([[2.0]])],
+    ids=['number', 'numpy number', '0-d', '1x1', 'sparse'],
+)
+def test_a_scalar_on_the_right_of_a_one_column_polyadic_is_a_state(scalar):
+    """`polyadic({{[1;2],[1;0]}})*2` and `*sparse(2)`: MATLAB R2025b returns the full column [2;0;4;0], not a
+    polyadic, because a scalar beside one column is a block the polyadic acts on."""
+    column = Polyadic([[np.array([[1.0], [2.0]]), np.array([[1.0], [0.0]])]])
+
+    product = mtimes(column, scalar)
+
+    assert isinstance(product, np.ndarray)
+    assert np.array_equal(product, np.array([[2.0], [0.0], [4.0], [0.0]]))
+
+
+def test_a_scalar_on_the_left_of_a_one_column_polyadic_still_scales_it():
+    """`2*polyadic({{[1;2],[1;0]}})` and `polyadic({{[1 2],[1 0]}})*2` are polyadics in MATLAB."""
     column = Polyadic([[np.array([[1.0], [2.0]]), np.array([[1.0], [0.0]])]])
     row = Polyadic([[np.array([[1.0, 2.0]]), np.array([[1.0, 0.0]])]])
 
-    assert np.array_equal(_dense(mtimes(column, np.array(2.0))), np.array([[2.0], [0.0], [4.0], [0.0]]))
-    assert np.array_equal(_dense(mtimes(np.array(2.0), row)), np.array([[2.0, 0.0, 4.0, 0.0]]))
+    assert isinstance(mtimes(2.0, column), Polyadic)
+    assert isinstance(mtimes(row, 2.0), Polyadic)
+    assert np.array_equal(_dense(mtimes(row, 2.0)), np.array([[2.0, 0.0, 4.0, 0.0]]))
 
 
 def test_a_one_element_array_that_conforms_gives_what_it_gave():
@@ -378,10 +425,8 @@ def test_a_one_element_array_that_conforms_gives_what_it_gave():
     assert np.array_equal(mtimes(np.array([[2.0]]), row), row_matrix)
     assert np.array_equal(mtimes(np.array([2.0]), row), row_matrix.ravel())
 
-    # The sparse branch, which attaches the multiplier
-    assert len(mtimes(column, sps.csr_matrix([[2.0]])).suffix) == 1
+    # The sparse branch on the left, which attaches the multiplier
     assert len(mtimes(sps.csr_matrix([[2.0]]), row).prefix) == 1
-    assert np.array_equal(_dense(mtimes(column, sps.csr_matrix([[2.0]]))), column_matrix)
     assert np.array_equal(_dense(mtimes(sps.csr_matrix([[2.0]]), row)), row_matrix)
 
 
@@ -396,6 +441,22 @@ def test_a_1x1_sparse_zero_gives_what_the_number_zero_gives():
         assert sps.issparse(product) and sps.issparse(from_the_number)
         assert product.shape == from_the_number.shape == (4, 4)
         assert product.nnz == from_the_number.nnz == 0
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_zero_times_a_polyadic_with_a_sparse_smallest_core_is_a_sparse_zero(side):
+    """`0*polyadic({{sparse(A1),reshape(1:9,3,3)}})` and `*0`, MATLAB R2025b: a 6x6 sparse zero of class double.
+
+    The zero lands in the sparse core, and SciPy keeps the entries a zero scales, where MATLAB's sparse
+    matrices store none: the term dies because its core has no non-zero element, whatever SciPy stores.
+    """
+    polyadic = Polyadic([[sps.csc_matrix(A2), np.arange(1.0, 10.0).reshape(3, 3, order='F')]])
+
+    product = mtimes(0, polyadic) if side == 'left' else mtimes(polyadic, 0)
+
+    assert sps.issparse(product)
+    assert product.shape == (6, 6) and product.dtype == np.float64
+    assert product.count_nonzero() == 0
 
 
 def test_a_logical_1x1_does_not_scale_the_polyadic(two_term_polyadic):
@@ -464,7 +525,7 @@ def test_the_one_element_array_answers_what_the_number_answers(scalar):
     """The multiplier is unwrapped to a Python number, so the core it leaves can still be sized."""
     from_the_number = mtimes(Polyadic([[2.0, np.eye(2)]]), 2.0)
     answer = mtimes(Polyadic([[2.0, np.eye(2)]]), scalar)
-    assert float(answer.cores[0][0]) == float(from_the_number.cores[0][0]) == 4.0
+    assert np.asarray(answer.cores[0][0]).item() == np.asarray(from_the_number.cores[0][0]).item() == 4.0
     assert answer.shape == from_the_number.shape
 
 
@@ -1025,3 +1086,697 @@ def test_one_worker_asked_for_narrows_the_pool_and_not_the_core_term_threads(mon
 
     assert poolsize() == 1
     assert mtimes_module._core_thread_count(_opium_terms(7), np.empty(5_000_000, complex)) == 4
+
+
+# --------------------------------------------------------------------------
+# Implicit cores
+# --------------------------------------------------------------------------
+
+A23 = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+C22 = np.array([[1, 1j], [2, 0]])
+D23 = np.array([[1, 0, 2], [0, 3j, 1]])
+IMPLICIT_REFERENCE = np.kron(A23, A2) + np.kron(C22, D23)
+X62 = np.arange(1, 13).reshape(6, 2, order='F') + 1j * np.sin(np.arange(1, 13)).reshape(6, 2, order='F')
+Y42 = np.arange(1, 9).reshape(4, 2, order='F') - 1j * np.cos(np.arange(1, 9)).reshape(4, 2, order='F')
+
+
+def _implicit(matrix=A23):
+    """An implicit core description that applies a matrix."""
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': list(matrix.shape)}
+
+
+def _implicit_polyadic():
+    """kron(A23,A2) + kron(C22,D23), a 4x6 matrix whose first core is implicit."""
+    return Polyadic([[_implicit(), A2], [C22, D23]])
+
+
+def _small():
+    """The polyadic of one implicit core."""
+    return Polyadic([[_implicit()]])
+
+
+class TestImplicitCores:
+    """A core given as an action is applied through `kronm`, with the dimensions the constructor stored. Every
+    expected product is a dense NumPy product of the matrix behind the action."""
+
+    def test_a_polyadic_with_an_implicit_core_times_a_full_matrix(self):
+        product = mtimes(_implicit_polyadic(), X62)
+
+        assert product.shape == (4, 2)
+        np.testing.assert_allclose(product, IMPLICIT_REFERENCE @ X62, rtol=1e-14, atol=0)
+
+    def test_a_flat_state_comes_back_flat(self):
+        product = mtimes(_implicit_polyadic(), X62[:, 0].copy())
+
+        assert product.shape == (4,)
+        np.testing.assert_allclose(product, IMPLICIT_REFERENCE @ X62[:, 0], rtol=1e-14, atol=0)
+
+    def test_a_real_product_comes_back_real(self):
+        real_matrix = np.array([[1.0, 2.0, 0.0], [0.0, 1.0, 3.0]])
+
+        product = mtimes(Polyadic([[_implicit(real_matrix), A2]]), np.ones((6, 1)))
+
+        assert product.dtype == np.float64
+        assert np.array_equal(product, np.kron(real_matrix, A2) @ np.ones((6, 1)))
+
+    def test_a_full_matrix_on_the_left_takes_the_adjoint_route(self):
+        """`Y.'*p` and `ones(1,4)*p`: the `.m` computes them as `(p'*Y')'`, through the stored adjoint."""
+        np.testing.assert_allclose(mtimes(Y42.T, _implicit_polyadic()), Y42.T @ IMPLICIT_REFERENCE, rtol=1e-14, atol=0)
+        np.testing.assert_allclose(
+            mtimes(np.ones((1, 4)), _implicit_polyadic()), np.ones((1, 4)) @ IMPLICIT_REFERENCE, rtol=1e-14, atol=0
+        )
+
+    def test_the_implicit_core_in_the_last_place(self):
+        product = mtimes(Polyadic([[A2, _implicit()]]), X62)
+
+        np.testing.assert_allclose(product, np.kron(A2, A23) @ X62, rtol=1e-14, atol=0)
+
+    def test_sparse_affixes_are_attached_and_then_applied(self):
+        """`P*L*P` with sparse masks on both sides of an implicit polyadic stays a polyadic, and acts as the product."""
+        left = sps.diags([1.0, 0.0, 1.0, 1.0]).tocsc()
+        right = sps.diags([1.0, 1.0, 0.0, 1.0, 0.0, 1.0]).tocsc()
+
+        masked = mtimes(mtimes(left, _implicit_polyadic()), right)
+
+        assert isinstance(masked, Polyadic)
+        assert len(masked.prefix) == 1 and len(masked.suffix) == 1
+        reference = left.toarray() @ IMPLICIT_REFERENCE @ right.toarray()
+        np.testing.assert_allclose(mtimes(masked, X62), reference @ X62, rtol=1e-14, atol=0)
+
+    def test_two_polyadics_with_implicit_cores_are_chained_and_not_merged(self):
+        """`(p'*p)*X`: MATLAB keeps `p` as one suffix of `p'`, because an action cannot be multiplied core by core."""
+        from spintropy.kernel.overloads.polyadic.ctranspose import ctranspose
+
+        polyadic = _implicit_polyadic()
+
+        composed = mtimes(ctranspose(polyadic), polyadic)
+
+        assert isinstance(composed, Polyadic)
+        assert len(composed.suffix) == 1
+        assert composed.shape == (6, 6)
+        np.testing.assert_allclose(
+            mtimes(composed, X62), IMPLICIT_REFERENCE.conj().T @ IMPLICIT_REFERENCE @ X62, rtol=1e-13, atol=0
+        )
+
+    @pytest.mark.parametrize('implicit_side', ['left', 'right'])
+    def test_one_implicit_core_is_enough_to_stop_the_merge(self, implicit_side):
+        """Two single-term polyadics of conforming small cores would merge core by core; an action on either side
+        chains them instead."""
+        square = np.array([[1.0, 2.0], [0.0, 1.0]])
+        explicit = Polyadic([[square, A2]])
+        implicit = Polyadic([[_implicit(square), A2]])
+        first, second = (implicit, explicit) if implicit_side == 'left' else (explicit, implicit)
+
+        composed = mtimes(first, second)
+
+        assert len(composed.suffix) == 1
+        reference = np.kron(square, A2) @ np.kron(square, A2)
+        np.testing.assert_allclose(mtimes(composed, np.ones((4, 1))), reference @ np.ones((4, 1)), rtol=1e-14, atol=0)
+
+    def test_an_action_beside_a_one_row_core_is_chained_and_not_multiplied(self):
+        """A callable has no shape of its own, so beside a core of one row or one column the dimension test alone
+        would let the merge through: a column action times a row matrix, and a column matrix times a row action."""
+        column = np.array([[1], [2j]])
+        row = np.array([[1 + 2j, 3 - 4j]])
+        column_core = {'action': lambda x: column @ x, 'adjoint': lambda x: column.conj().T @ x, 'dims': [2, 1]}
+        row_core = {'action': lambda x: row @ x, 'adjoint': lambda x: row.conj().T @ x, 'dims': [1, 2]}
+        block = np.array([[1.0, 3.0], [2.0, 4.0]])
+
+        action_first = mtimes(Polyadic([[column_core]]), Polyadic([[np.array([[1.0, 2.0]])]]))
+        action_second = mtimes(Polyadic([[column]]), Polyadic([[row_core]]))
+
+        for composed in (action_first, action_second):
+            assert isinstance(composed, Polyadic)
+            assert len(composed.suffix) == 1
+            assert composed.shape == (2, 2)
+        assert np.array_equal(mtimes(action_first, block), column @ np.array([[1.0, 2.0]]) @ block)
+        assert np.array_equal(mtimes(action_second, block), column @ row @ block)
+
+    def test_a_scalar_lands_in_a_matrix_core_and_not_in_the_action(self):
+        """`2i*polyadic({{core,opium(2,1)}})`: the opium takes the scalar, and no core is added."""
+        scaled = mtimes(2j, Polyadic([[_implicit(), Opium(2, 1)]]))
+
+        assert len(scaled.cores[0]) == 2
+        assert callable(scaled.cores[0][0])
+        assert isinstance(scaled.cores[0][1], Opium) and scaled.cores[0][1].coeff == 2j
+        np.testing.assert_allclose(mtimes(scaled, X62), 2j * np.kron(A23, np.eye(2)) @ X62, rtol=1e-14, atol=0)
+
+    def test_a_scalar_beside_actions_alone_becomes_a_core_of_its_own(self):
+        """`3i*small`: MATLAB's term is the function handle and a 1x1 double, 3i, with no stored dimensions."""
+        scaled = mtimes(3j, _small())
+
+        assert len(scaled.cores[0]) == 2
+        assert callable(scaled.cores[0][0])
+        assert isinstance(scaled.cores[0][1], np.ndarray) and scaled.cores[0][1].shape == (1, 1)
+        assert scaled.cores[0][1][0, 0] == 3j
+        assert scaled.core_dims == [[[2, 3], None]]
+        assert scaled.core_adj[0][1] is None
+        assert scaled.shape == (2, 3)
+        np.testing.assert_allclose(mtimes(scaled, np.ones((3, 2))), 3j * A23 @ np.ones((3, 2)), rtol=1e-14, atol=0)
+
+    def test_a_second_scalar_lands_in_the_core_the_first_one_made(self):
+        """`2*(3i*small)`: still two cores in MATLAB, the second now 6i."""
+        scaled = mtimes(2, mtimes(3j, _small()))
+
+        assert len(scaled.cores[0]) == 2
+        assert scaled.cores[0][1][0, 0] == 6j
+        np.testing.assert_allclose(mtimes(scaled, np.ones((3, 2))), 6j * A23 @ np.ones((3, 2)), rtol=1e-14, atol=0)
+
+    def test_a_unit_scalar_becomes_a_unit_opium_beside_the_action(self):
+        """`1*small`: MATLAB's term is the function handle and an opium."""
+        scaled = mtimes(1, _small())
+
+        assert callable(scaled.cores[0][0])
+        assert isinstance(scaled.cores[0][1], Opium) and scaled.cores[0][1].dim == 1
+
+    def test_a_scalar_on_the_right_reuses_the_left_scalar_branch(self):
+        """`small*2`: three columns, so the scalar scales; MATLAB's term is the function handle and a double."""
+        scaled = mtimes(_small(), 2)
+
+        assert isinstance(scaled, Polyadic)
+        assert callable(scaled.cores[0][0]) and scaled.cores[0][1][0, 0] == 2
+        np.testing.assert_allclose(mtimes(scaled, np.ones((3, 1))), 2 * A23 @ np.ones((3, 1)), rtol=1e-14, atol=0)
+
+    def test_a_zero_scalar_gives_a_zero_matrix_of_the_stored_size(self):
+        """`0*small` is a 2x3 sparse zero in MATLAB: the term and its metadata go together."""
+        zero = mtimes(0, _small())
+
+        assert sps.issparse(zero) and zero.shape == (2, 3) and zero.nnz == 0
+
+    def test_scaling_then_conjugate_transposing_a_singleton(self):
+        """`(polyadic({{core}})*2*1i)'*ones(2,1)` is `(A*2i)'*ones(2,1)`."""
+        from spintropy.kernel.overloads.polyadic.ctranspose import ctranspose
+
+        scaled = ctranspose(mtimes(mtimes(_small(), 2), 1j))
+
+        np.testing.assert_allclose(
+            mtimes(scaled, np.ones((2, 1))), (A23 * 2j).conj().T @ np.ones((2, 1)), rtol=1e-14, atol=0
+        )
+
+    def test_a_scalar_implicit_operator_acts_on_a_scalar_state(self):
+        """`scalar_poly*1` and `scalar_poly*sparse(1)` are 2i in MATLAB: a 1x1 block the action is applied to,
+        not a coefficient that scales the object."""
+        scalar_polyadic = Polyadic([[{'action': lambda x: 2j * x, 'adjoint': lambda x: -2j * x, 'dims': [1, 1]}]])
+
+        for state in (1, np.array([[1.0]]), sps.csr_matrix([[1.0]])):
+            product = mtimes(scalar_polyadic, state)
+            assert isinstance(product, np.ndarray) and product.shape == (1, 1)
+            assert product[0, 0] == 2j
+
+    def test_scalar_implicit_operators_compose_as_actions(self):
+        """`(scalar_poly*scalar_poly)*ones(1,2)` is -4, and a column operator after a scalar one is `2i*column`."""
+        scalar_polyadic = Polyadic([[{'action': lambda x: 2j * x, 'adjoint': lambda x: -2j * x, 'dims': [1, 1]}]])
+        column = np.array([[1], [2j]])
+        column_polyadic = Polyadic(
+            [[{'action': lambda x: column @ x, 'adjoint': lambda x: column.conj().T @ x, 'dims': [2, 1]}]]
+        )
+
+        squared = mtimes(mtimes(scalar_polyadic, scalar_polyadic), np.ones((1, 2)))
+        chained = mtimes(mtimes(column_polyadic, scalar_polyadic), np.ones((1, 2)))
+
+        assert np.array_equal(squared, -4 * np.ones((1, 2)))
+        assert np.array_equal(chained, 2j * column @ np.ones((1, 2)))
+        assert np.array_equal(mtimes(column_polyadic, sps.csr_matrix([[2.0]])), 2 * column)
+
+    def test_an_implicit_term_keeps_the_product_out_of_the_threads(self, monkeypatch):
+        """With eight CPUs and no work threshold, matrix terms go to the threads and a term with an action does not."""
+        matrix_product, matrix_spy = _gated_product(monkeypatch, Polyadic([[A23, A2], [C22, D23]]), X62, 8)
+        implicit_product, implicit_spy = _gated_product(monkeypatch, _implicit_polyadic(), X62, 8)
+
+        assert matrix_spy.calls == 1
+        assert implicit_spy.calls == 0
+        np.testing.assert_allclose(implicit_product, matrix_product, rtol=1e-14, atol=0)
+
+    def test_the_callers_polyadic_keeps_its_action(self):
+        """MATLAB passes by value: a product leaves the stored callable, dimensions and adjoint as they were."""
+        polyadic = _implicit_polyadic()
+        action, adjoint = polyadic.cores[0][0], polyadic.core_adj[0][0]
+
+        mtimes(polyadic, X62)
+        mtimes(2j, polyadic)
+        mtimes(Y42.T, polyadic)
+
+        assert polyadic.cores[0][0] is action and polyadic.core_adj[0][0] is adjoint
+        assert polyadic.core_dims == [[[2, 3], None], [None, None]]
+
+
+def test_a_scalar_lands_in_an_opium_before_a_matrix():
+    """`2*polyadic({{[1 2;3 4],opium(3,1)}})`, MATLAB R2025b: the matrix is unchanged and the opium's coefficient
+    is 2, because an opium counts as one element."""
+    scaled = mtimes(2, Polyadic([[A2, Opium(3, 1)]]))
+
+    assert np.array_equal(scaled.cores[0][0], A2)
+    assert isinstance(scaled.cores[0][1], Opium) and scaled.cores[0][1].coeff == 2
+
+
+# --------------------------------------------------------------------------
+# Single precision
+# --------------------------------------------------------------------------
+
+# The operands of the single-precision products that MATLAB R2025b was run on: integers, so every product is exact
+S_A1 = np.array([[1.0, 2.0], [3.0, 4.0]])
+S_A2 = np.array([[0.0, 1.0j], [-1.0j, 2.0]])
+S_B = np.arange(1.0, 9.0).reshape(4, 2, order='F')
+S_BC = S_B + 1j * np.flipud(S_B)
+S_RHS = np.arange(1.0, 13.0).reshape(6, 2, order='F')
+
+# MATLAB's `polyadic({{A1,A2},{A2,A1}})*single(B)`, `polyadic({{A1,A2}})*single(Bc)`, `single(B')*polyadic({{A1,A2}})`,
+# `(polyadic({{single(A1),A2}})*polyadic({{A1,A2}}))*B` and the implicit product of upstream's own check, each of
+# class single, column by column
+MATLAB_TWO_TERMS = np.array([0, 20, 22, 94, 0, 44, 46, 206]) + 1j * np.array([21, 18, 17, -26, 45, 34, 33, -82])
+MATLAB_COMPLEX_BLOCK = np.array([-5, 28, -13, 64, -17, 64, -41, 148]) + 1j * np.array([10, 3, 22, 11, 22, 15, 50, 39])
+MATLAB_ON_THE_LEFT = np.array([0, 0, 28, 60, 0, 0, 40, 88]) + 1j * np.array([-14, -30, 10, 26, -20, -44, 14, 38])
+MATLAB_MERGED = np.array([37, 270, 81, 590, 105, 610, 229, 1330]) + 1j * np.array(
+    [108, -74, 236, -162, 244, -210, 532, -458]
+)
+MATLAB_IMPLICIT = np.array([22, 28, 34, 44, 58, 64, 94, 104]) + 1j * np.array([-1, 0, 5, 8, 5, 6, 23, 26])
+
+# MATLAB's `(2*polyadic({{single(A1),A2}}))*B`, of class single, row by row
+MATLAB_DOUBLE_NUMBER_SINGLE_CORE = np.array([[0, 0], [40, 88], [0, 0], [88, 200]]) + 1j * np.array(
+    [[20, 44], [-14, -38], [44, 100], [-30, -86]]
+)
+
+# MATLAB's `(2*polyadic({{single(A1),A2},{A1,single(A2)}}))*B`, of class single, row by row
+MATLAB_DOUBLE_NUMBER_TWO_TERMS = np.array([[0, 0], [80, 176], [0, 0], [176, 400]]) + 1j * np.array(
+    [[40, 88], [-28, -76], [88, 200], [-60, -172]]
+)
+
+
+def _single(array):
+    """An array in single precision, real or complex as it was."""
+    return array.astype(np.complex64 if np.iscomplexobj(array) else np.float32)
+
+
+def _s_action(x):
+    return S_A1 @ x
+
+
+def _s_adjoint(x):
+    return S_A1.conj().T @ x
+
+
+def _s_polyadic():
+    """kron(S_A1, S_A2), in double precision."""
+    return Polyadic([[S_A1, S_A2]])
+
+
+def _s_implicit():
+    """kron(S_A1, eye(2)), its first core an action."""
+    return Polyadic([[{'action': _s_action, 'adjoint': _s_adjoint, 'dims': [2, 2]}, Opium(2, 1)]])
+
+
+def _s_column():
+    """kron([1;2],[3;4]), a polyadic of one column."""
+    return Polyadic([[np.array([[1.0], [2.0]]), np.array([[3.0], [4.0]])]])
+
+
+S_KRON = np.kron(S_A1, S_A2)
+S_EYE = np.kron(S_A1, np.eye(2))
+
+# Each product MATLAB R2025b returned as class single, with whether MATLAB's answer was real, the product as the
+# port spells it, and the double-precision matrix it must equal exactly
+SINGLE_PRODUCTS = {
+    'a single block': (False, lambda: mtimes(_s_polyadic(), _single(S_B)), S_KRON @ S_B),
+    'a single complex block': (False, lambda: mtimes(_s_polyadic(), _single(S_BC)), S_KRON @ S_BC),
+    'sparse cores and a single block': (
+        False,
+        lambda: mtimes(Polyadic([[sps.csc_matrix(S_A1), sps.csc_matrix(S_A2)]]), _single(S_B)),
+        S_KRON @ S_B,
+    ),
+    'two terms and a single block': (
+        False,
+        lambda: mtimes(Polyadic([[S_A1, S_A2], [S_A2, S_A1]]), _single(S_B)),
+        (S_KRON + np.kron(S_A2, S_A1)) @ S_B,
+    ),
+    'an opium core and a single block': (
+        True,
+        lambda: mtimes(Polyadic([[S_A1, Opium(2, 1)]]), _single(S_B)),
+        S_EYE @ S_B,
+    ),
+    'an implicit core and a single block': (True, lambda: mtimes(_s_implicit(), _single(S_B)), S_EYE @ S_B),
+    'an implicit core and a single complex block': (
+        False,
+        lambda: mtimes(_s_implicit(), _single(S_BC)),
+        S_EYE @ S_BC,
+    ),
+    'a single block on the left': (False, lambda: mtimes(_single(S_B.T), _s_polyadic()), S_B.T @ S_KRON),
+    'a single block on the left of an implicit core': (
+        True,
+        lambda: mtimes(_single(S_B.T), _s_implicit()),
+        S_B.T @ S_EYE,
+    ),
+    'one single core and a double block': (
+        False,
+        lambda: mtimes(Polyadic([[_single(S_A1), S_A2]]), S_B),
+        S_KRON @ S_B,
+    ),
+    'single cores and a double block': (
+        False,
+        lambda: mtimes(Polyadic([[_single(S_A1), _single(S_A2)]]), S_B),
+        S_KRON @ S_B,
+    ),
+    'a single prefix and a double block': (
+        False,
+        lambda: mtimes(prefix(_single(2 * np.eye(4)), _s_polyadic()), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single suffix and a double block': (
+        False,
+        lambda: mtimes(suffix(_s_polyadic(), _single(2 * np.eye(4))), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single opium coefficient and a double block': (
+        True,
+        lambda: mtimes(Polyadic([[S_A1, Opium(2, np.float32(2))]]), S_B),
+        2 * S_EYE @ S_B,
+    ),
+    'a single unit opium and a double block': (
+        True,
+        lambda: mtimes(Polyadic([[S_A1, Opium(2, np.float32(1))]]), S_B),
+        S_EYE @ S_B,
+    ),
+    'a single number on the left, then a double block': (
+        False,
+        lambda: mtimes(mtimes(np.float32(2), _s_polyadic()), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single number on the right, then a double block': (
+        False,
+        lambda: mtimes(mtimes(_s_polyadic(), np.float32(2)), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single number times sparse cores, then a double block': (
+        False,
+        lambda: mtimes(mtimes(np.float32(2), Polyadic([[sps.csc_matrix(S_A1), sps.csc_matrix(S_A2)]])), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single number times an opium core, then a double block': (
+        True,
+        lambda: mtimes(mtimes(np.float32(2), Polyadic([[S_A1, Opium(2, 1)]])), S_B),
+        2 * S_EYE @ S_B,
+    ),
+    'a single number times an implicit core, then a double block': (
+        True,
+        lambda: mtimes(mtimes(np.float32(2), _s_implicit()), S_B),
+        2 * S_EYE @ S_B,
+    ),
+    'a single core merged with a double one, then a double block': (
+        False,
+        lambda: mtimes(mtimes(Polyadic([[_single(S_A1), S_A2]]), _s_polyadic()), S_B),
+        S_KRON @ S_KRON @ S_B,
+    ),
+    'one column times a single number': (
+        True,
+        lambda: mtimes(_s_column(), np.float32(2)),
+        np.array([[6.0], [8.0], [12.0], [16.0]]),
+    ),
+    'a single column': (False, lambda: mtimes(_s_polyadic(), _single(S_B[:, [0]])), S_KRON @ S_B[:, [0]]),
+    'one element times a single number': (
+        True,
+        lambda: mtimes(Polyadic([[np.array([[3.0]])]]), np.float32(2)),
+        np.array([[6.0]]),
+    ),
+    'a nested single core and a double block': (
+        False,
+        lambda: mtimes(Polyadic([[Polyadic([[_single(S_A1)]]), S_A2]]), S_B),
+        S_KRON @ S_B,
+    ),
+    'an imaginary part that cancels': (
+        True,
+        lambda: mtimes(Polyadic([[1j * np.eye(2), 1j * np.eye(2)]]), _single(S_B)),
+        -S_B,
+    ),
+    'a single sparse suffix and a double block': (
+        False,
+        lambda: mtimes(mtimes(_s_polyadic(), sps.csc_matrix(_single(2 * np.eye(4)))), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a single sparse prefix and a double block': (
+        False,
+        lambda: mtimes(mtimes(sps.csc_matrix(_single(2 * np.eye(4))), _s_polyadic()), S_B),
+        2 * S_KRON @ S_B,
+    ),
+    'a one-element single sparse state': (
+        True,
+        lambda: mtimes(_s_column(), sps.csc_matrix(np.array([[2.0]], dtype=np.float32))),
+        np.array([[6.0], [8.0], [12.0], [16.0]]),
+    ),
+    'single cores and a single complex block': (
+        False,
+        lambda: mtimes(Polyadic([[_single(S_A1), _single(S_A2)]]), _single(S_BC)),
+        S_KRON @ S_BC,
+    ),
+}
+
+
+class TestSinglePrecision:
+    """A product with a single-precision operand is single precision, as MATLAB's is.
+
+    MATLAB R2025b returned class single for every product of SINGLE_PRODUCTS, and real or complex as the table
+    says. NumPy promotes a single beside a double to double, so each of these was float64 or complex128 before the
+    product followed the precision of its operands.
+    """
+
+    @pytest.mark.parametrize('name', sorted(SINGLE_PRODUCTS))
+    def test_the_product_is_single_and_real_or_complex_as_matlabs_is(self, name):
+        matlab_is_real, product, reference = SINGLE_PRODUCTS[name]
+        answer = product()
+
+        assert answer.dtype == (np.float32 if matlab_is_real else np.complex64)
+        assert answer.shape == reference.shape
+        assert np.array_equal(answer, reference)
+
+    @pytest.mark.parametrize(
+        ('name', 'matlab'),
+        [
+            ('two terms and a single block', MATLAB_TWO_TERMS.reshape(4, 2, order='F')),
+            ('a single complex block', MATLAB_COMPLEX_BLOCK.reshape(4, 2, order='F')),
+            ('a single block on the left', MATLAB_ON_THE_LEFT.reshape(2, 4, order='F')),
+            ('a single core merged with a double one, then a double block', MATLAB_MERGED.reshape(4, 2, order='F')),
+        ],
+    )
+    def test_the_values_are_the_ones_matlab_returned(self, name, matlab):
+        answer = SINGLE_PRODUCTS[name][1]()
+
+        assert answer.dtype == np.complex64
+        assert np.array_equal(answer, matlab)
+
+    def test_the_implicit_product_of_the_upstream_check_is_single(self):
+        """`implicit*single(rhs)` with the 2x3 action of the upstream test: class single, and the explicit product."""
+        implicit = Polyadic([[_implicit(), Opium(2, 1)]])
+        answer = mtimes(implicit, _single(S_RHS))
+
+        assert answer.dtype == np.complex64
+        assert np.array_equal(answer, MATLAB_IMPLICIT.reshape(4, 2, order='F'))
+        assert np.array_equal(answer, np.kron(A23, np.eye(2)) @ S_RHS)
+
+    def test_a_double_product_stays_double(self):
+        assert mtimes(_s_polyadic(), S_B).dtype == np.complex128
+        assert mtimes(Polyadic([[S_A1, Opium(2, 1)]]), S_B).dtype == np.float64
+        assert mtimes(S_B.T, _s_polyadic()).dtype == np.complex128
+        assert mtimes(_s_implicit(), S_BC).dtype == np.complex128
+
+    def test_a_single_number_leaves_the_core_it_lands_in_single(self):
+        """MATLAB's cores after `single(2)*P`: single beside double; sparse single; and an opium with a single
+        coefficient where an opium is the smallest core."""
+        dense = mtimes(np.float32(2), _s_polyadic())
+        on_the_right = mtimes(_s_polyadic(), np.float32(2))
+        sparse = mtimes(np.float32(2), Polyadic([[sps.csc_matrix(S_A1), sps.csc_matrix(S_A2)]]))
+        opium = mtimes(np.float32(2), Polyadic([[S_A1, Opium(2, 1)]]))
+        implicit = mtimes(np.float32(2), _s_implicit())
+
+        assert [core.dtype for core in dense.cores[0]] == [np.float32, np.complex128]
+        assert [core.dtype for core in on_the_right.cores[0]] == [np.float32, np.complex128]
+        assert np.array_equal(dense.cores[0][0], 2 * S_A1) and np.array_equal(dense.cores[0][1], S_A2)
+        assert sps.issparse(sparse.cores[0][0]) and sparse.cores[0][0].dtype == np.float32
+        assert sps.issparse(sparse.cores[0][1]) and sparse.cores[0][1].dtype == np.complex128
+        assert opium.cores[0][0].dtype == np.float64
+        assert isinstance(opium.cores[0][1].coeff, np.float32) and opium.cores[0][1].coeff == 2
+        assert callable(implicit.cores[0][0])
+        assert isinstance(implicit.cores[0][1].coeff, np.float32) and implicit.cores[0][1].coeff == 2
+
+    def test_a_single_one_element_array_scales_as_the_single_number_does(self):
+        scaled = mtimes(np.array([[2.0]], dtype=np.float32), _s_polyadic())
+
+        assert [core.dtype for core in scaled.cores[0]] == [np.float32, np.complex128]
+        assert mtimes(scaled, S_B).dtype == np.complex64
+
+    def test_a_complex_single_number_leaves_a_complex_single_core(self):
+        scaled = mtimes(np.complex64(2j), Polyadic([[S_A1, np.arange(1.0, 10.0).reshape(3, 3)]]))
+
+        assert scaled.cores[0][0].dtype == np.complex64
+        assert np.array_equal(scaled.cores[0][0], 2j * S_A1)
+        assert scaled.cores[0][1].dtype == np.float64
+
+    def test_a_double_number_leaves_every_core_double(self):
+        scaled = mtimes(np.float64(2), _s_polyadic())
+
+        assert [core.dtype for core in scaled.cores[0]] == [np.float64, np.complex128]
+
+    @pytest.mark.parametrize(
+        'number', [np.float64(2.0), 2.0, np.array([[2.0]])], ids=['numpy double', 'python double', '1x1 double']
+    )
+    @pytest.mark.parametrize('side', ['left', 'right'])
+    def test_a_double_number_leaves_a_single_core_single(self, number, side):
+        """`2*polyadic({{single(A1),A2}})` and `polyadic({{single(A1),A2}})*2`, MATLAB R2025b: the cores are single
+        and double, and the product with a double block is complex single, the numbers below.
+
+        NumPy 2 promotes a float32 array beside a NumPy float64 to float64, and beside a Python float it does not.
+        """
+        single_cored = Polyadic([[_single(S_A1), S_A2]])
+        scaled = mtimes(number, single_cored) if side == 'left' else mtimes(single_cored, number)
+        product = mtimes(scaled, S_B)
+
+        assert [core.dtype for core in scaled.cores[0]] == [np.float32, np.complex128]
+        assert np.array_equal(scaled.cores[0][0], 2 * S_A1) and np.array_equal(scaled.cores[0][1], S_A2)
+        assert product.dtype == np.complex64
+        assert np.array_equal(product, MATLAB_DOUBLE_NUMBER_SINGLE_CORE)
+
+    def test_a_double_number_leaves_a_single_opium_coefficient_single(self):
+        """`2*polyadic({{A1,opium(2,single(1))}})`, MATLAB R2025b: the opium's coefficient is single, and the product
+        with a double block is the real single `[14 38;20 44;30 86;44 100]`."""
+        scaled = mtimes(np.float64(2), Polyadic([[S_A1, Opium(2, np.float32(1))]]))
+        product = mtimes(scaled, S_B)
+
+        assert np.array_equal(scaled.cores[0][0], S_A1) and scaled.cores[0][0].dtype == np.float64
+        assert isinstance(scaled.cores[0][1].coeff, np.float32) and scaled.cores[0][1].coeff == 2
+        assert product.dtype == np.float32
+        assert np.array_equal(product, np.array([[14.0, 38.0], [20.0, 44.0], [30.0, 86.0], [44.0, 100.0]]))
+
+    def test_a_complex_double_number_leaves_a_complex_single_core(self):
+        """`2i*polyadic({{single(A1),A2}})`, MATLAB R2025b: the scaled core is complex single, the other is double,
+        and the product with a double block is single."""
+        scaled = mtimes(np.complex128(2j), Polyadic([[_single(S_A1), S_A2]]))
+
+        assert [core.dtype for core in scaled.cores[0]] == [np.complex64, np.complex128]
+        assert np.array_equal(scaled.cores[0][0], 2j * S_A1)
+        assert mtimes(scaled, S_B).dtype == np.complex64
+
+    def test_a_double_number_leaves_a_sparse_single_core_sparse_and_single(self):
+        """`2*polyadic({{sparse(single(A1)),A2}})`, MATLAB R2025b: the scaled core is a sparse single, and the
+        product with a double block is single."""
+        scaled = mtimes(np.float64(2), Polyadic([[sps.csc_matrix(_single(S_A1)), S_A2]]))
+
+        assert sps.issparse(scaled.cores[0][0]) and scaled.cores[0][0].dtype == np.float32
+        assert np.array_equal(scaled.cores[0][0].toarray(), 2 * S_A1)
+        assert mtimes(scaled, S_B).dtype == np.complex64
+
+    @pytest.mark.parametrize(
+        'scale',
+        [
+            lambda p: np.float64(2.0) * p,
+            lambda p: p * np.float64(2.0),
+            lambda p: mtimes(np.float64(2.0), p),
+            lambda p: mtimes(p, np.float64(2.0)),
+        ],
+        ids=['2*P', 'P*2', 'mtimes(2,P)', 'mtimes(P,2)'],
+    )
+    def test_a_double_number_keeps_each_terms_smallest_core_in_its_own_precision(self, scale):
+        """`2*polyadic({{single(A1),A2},{A1,single(A2)}})` and the same polyadic `*2`, MATLAB R2025b: the cores are
+        single, double, double and single, and the product with a double block is single,
+        `MATLAB_DOUBLE_NUMBER_TWO_TERMS`.
+
+        `mtimes.m` multiplies the smallest core of each term, the first of two of four elements, and MATLAB's double
+        times single is single while its double times double is double: the first term's scaled core stays single
+        and the second term's stays double, whatever the rest of the polyadic holds. The product is the sum of the
+        two terms, `4*kron(A1,A2)*B`.
+        """
+        two_terms = Polyadic([[_single(S_A1), S_A2], [S_A1, _single(S_A2)]])
+
+        scaled = scale(two_terms)
+        product = mtimes(scaled, S_B)
+
+        assert [[core.dtype for core in term] for term in scaled.cores] == [
+            [np.float32, np.complex128],
+            [np.float64, np.complex64],
+        ]
+        assert all(np.array_equal(term[0], 2 * S_A1) and np.array_equal(term[1], S_A2) for term in scaled.cores)
+        assert product.dtype == np.complex64
+        assert np.array_equal(product, MATLAB_DOUBLE_NUMBER_TWO_TERMS)
+        assert np.array_equal(MATLAB_DOUBLE_NUMBER_TWO_TERMS, 4 * S_KRON @ S_B)
+
+    def test_a_single_core_merged_with_a_double_one_is_single(self):
+        """MATLAB's cores after `polyadic({{single(A1),A2}})*polyadic({{A1,A2}})`: single, then double."""
+        merged = mtimes(Polyadic([[_single(S_A1), S_A2]]), _s_polyadic())
+
+        assert [core.dtype for core in merged.cores[0]] == [np.float32, np.complex128]
+        assert np.array_equal(merged.cores[0][0], S_A1 @ S_A1)
+
+    def test_a_single_opium_beside_a_polyadic_is_a_single_matrix(self):
+        answer = mtimes(Opium(4, np.float32(2)), _s_polyadic())
+
+        assert answer.dtype == np.complex64
+        assert np.array_equal(answer, 2 * S_KRON)
+        assert mtimes(Opium(4, 2), _s_polyadic()).dtype == np.complex128
+
+    def test_the_product_is_the_double_product_rounded_once(self):
+        """The cores and the block are multiplied in double precision and the result is rounded to single."""
+        core = np.array([[1.0 / 3.0, 0.1], [0.7, 1.0 / 7.0]])
+        block = _single(np.array([[1.0, 0.3], [0.2, 0.9], [1.5, 0.6], [0.4, 1.1]]))
+        answer = mtimes(Polyadic([[core, core]]), block)
+        in_double = np.kron(core, core) @ block.astype(np.float64)
+
+        assert answer.dtype == np.float32
+        np.testing.assert_allclose(answer, in_double, rtol=1e-6, atol=0)
+        assert np.array_equal(answer, mtimes(Polyadic([[core, core]]), block.astype(np.float64)).astype(np.float32))
+
+    def test_the_operands_keep_their_precision(self):
+        polyadic, block = _s_polyadic(), _single(S_B)
+        single_cored = Polyadic([[_single(S_A1), S_A2]])
+
+        mtimes(polyadic, block)
+        mtimes(np.float32(2), polyadic)
+        mtimes(single_cored, S_B)
+
+        assert [core.dtype for core in polyadic.cores[0]] == [np.float64, np.complex128]
+        assert block.dtype == np.float32
+        assert [core.dtype for core in single_cored.cores[0]] == [np.float32, np.complex128]
+
+    def test_the_infix_form_is_single_too(self):
+        assert (_s_polyadic() @ _single(S_B)).dtype == np.complex64
+        assert (_single(S_B.T) @ _s_polyadic()).dtype == np.complex64
+
+
+class TestTwoChainedPolyadicsLeaveTheRightOneAlone:
+    """Two polyadics that cannot merge are chained, and simplifying the chain must not reach the caller's operand.
+
+    MATLAB passes by value. The right operand goes into the chain as a copy (`KEEP: 2c2762a1ea906617c03d44`):
+    handed over as it was, its own terms were simplified in place, so the caller's polyadic lost cores, and one
+    whose terms all vanish was left with no term at all and no size.
+    """
+
+    @staticmethod
+    def _two_opium_terms():
+        return Polyadic([[S_A1, Opium(4, 2.0)], [Opium(2, 3.0), Opium(4, 0.5)]])
+
+    def test_the_right_operand_keeps_its_cores(self):
+        left, right = (
+            Polyadic([[S_A1, np.arange(1.0, 17.0).reshape(4, 4)], [S_A1, np.eye(4)[::-1]]]),
+            self._two_opium_terms(),
+        )
+        mtimes(left, right)
+
+        assert [len(term) for term in right.cores] == [2, 2]
+        assert [core.dim for core in right.cores[1]] == [2, 4]
+        assert right.core_dims == [[None, None], [None, None]]
+
+    def test_the_same_product_twice_is_the_same_matrix(self):
+        left, right = (
+            Polyadic([[S_A1, np.arange(1.0, 17.0).reshape(4, 4)], [S_A1, np.eye(4)[::-1]]]),
+            self._two_opium_terms(),
+        )
+        block = np.arange(1.0, 17.0).reshape(8, 2, order='F')
+        first = mtimes(mtimes(left, right), block)
+        second = mtimes(mtimes(left, right), block)
+
+        assert np.array_equal(first, second)
+        assert np.array_equal(first, _dense(left) @ (_dense(self._two_opium_terms()) @ block))
+
+    def test_a_right_operand_whose_terms_vanish_keeps_its_size(self):
+        left = Polyadic([[np.array([[2.0]])], [np.array([[3.0]])]])
+        right = Polyadic([[np.array([[0.5]])], [sps.csc_matrix((1, 1))], [Opium(1, 2.0)]])
+        mtimes(left, right)
+
+        assert len(right.cores) == 3
+        assert right.shape == (1, 1)
+        assert np.array_equal(mtimes(mtimes(left, right), np.array([[1.0]])), np.array([[12.5]]))

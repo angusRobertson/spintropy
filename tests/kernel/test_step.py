@@ -54,13 +54,34 @@ system's device state still steps on the device. The stand-in backend there
 refuses a host array in its array module and its `expm`, as CuPy's do; the same
 class runs on CuPy's own backend where a device is present.
 
-Coverage: PARTIAL -- this pins input finiteness validation, the bypass's
-storage, the threaded Taylor path and the mixed session. It is not full
-coverage of src/spintropy/kernel/step.py.
+A number is a generator or a state, as in MATLAB, where it is a 1x1 matrix, and
+a logical or a character array is neither (`DIV: 09e257b43b6d522ca7e7fc`). Three
+classes hold that to what MATLAB R2025b returned: a number alone, in a list and
+beside a 1x1 implicit polyadic, in Liouville and in Hilbert space; one element
+beside a larger matrix, which MATLAB's product spreads over every element; and
+the refusals of booleans and text as a generator, a state and a time step, with
+`step.m`'s messages in `step.m`'s order.
+
+The header's two rules for L are held to what they say: a relaxation
+superoperator assembled by hand as L = H + 1j*R decays a one-proton state at its
+T2 and T1 rates, exp(-t/T2) and exp(-t/T1), and a list of a callable, a time
+and a method goes to iserstep with every argument as it was given.
+
+The section at the end holds the two loops over a stack of density matrices
+(`KEEP: 60250694345debcd3cd37b`): each member of the stack is one item of its
+loop, the broadcast holds the propagator, or the spin system, the generator and
+the timing, and nothing of the stack, the bypass sends sixteen members to a
+task (`KEEP: 9fe535dca7d494c8436ceb`), and the pool gives the in-process loop's
+bytes.
+
+Coverage: PARTIAL -- this pins input validation, numbers as operands, the
+bypass's storage, the threaded Taylor path, the mixed session and what the
+stack loops send. It is not full coverage of src/spintropy/kernel/step.py.
 """
 
 from __future__ import annotations
 
+import pickle
 import threading
 import time
 import types
@@ -72,9 +93,11 @@ import scipy.linalg as sla
 import scipy.sparse as sps
 
 from _device_standin import DeviceArray, DeviceBackend, install_cupy_backend
+from conftest import needs_a_pool
+import spintropy.kernel.pulses.iserstep as iserstep_module
 import spintropy.kernel.step as step_module
 import spintropy.kernel.utilities.parallel as parallel_module
-from spintropy import Opium, Polyadic, step
+from spintropy import Opium, Polyadic, assume, basis, create, hamiltonian, relaxation, state, step
 from spintropy.kernel.backend._numpy_backend import NumpyBackend
 from spintropy.kernel.overloads.polyadic.prefix import prefix
 from spintropy.kernel.overloads.polyadic.suffix import suffix
@@ -1323,3 +1346,585 @@ def test_one_worker_asked_for_narrows_the_pool_and_not_the_taylor_threads(monkey
 
     assert poolsize() == 1
     assert step_module._taylor_thread_count(generator, np.empty((40000, 25), complex), 1) == 8
+
+
+# --------------------------------------------------------------------------
+# Numbers as generators and states, and what the validation refuses
+# --------------------------------------------------------------------------
+
+# cos(0.2) - 1i*sin(0.2) and cos(0.25) - 1i*sin(0.25), as MATLAB R2025b printed them for exp(-1i*2*0.1) and for the
+# two-point rule over the generators 2 and 3
+MATLAB_ROTATION_BY_2 = 0.98006657784124163 - 0.19866933079506124j
+MATLAB_ROTATION_BY_2_AND_3 = 0.96891242171064473 - 0.24740395925452294j
+MATLAB_ROTATION_BY_2_3_AND_4 = 0.95533648912560598 - 0.29552020666133955j
+
+
+def _number_system(formalism='zeeman-liouv'):
+    """The spin system of the upstream test of function handle cores, in either formalism."""
+    return {
+        'sys': {'enable': [], 'disable': [], 'output': 'hush'},
+        'bas': {'formalism': formalism},
+        'tols': {'prop_chop': 1e-12, 'dense_matrix': 0.5, 'small_matrix': 200},
+    }
+
+
+def _twice_i(x):
+    return 2j * x
+
+
+def _minus_twice_i(x):
+    return -2j * x
+
+
+def _scalar_polyadic():
+    """The 1x1 polyadic of the upstream test: one implicit core that multiplies by 2i."""
+    return Polyadic([[{'action': _twice_i, 'adjoint': _minus_twice_i, 'dims': [1, 1]}]])
+
+
+class TestANumberIsAMatrixOfOneElement:
+    """A number is a generator or a state, as in MATLAB, where it is a 1x1 matrix.
+
+    Every expected value was returned by MATLAB R2025b for the call in the test's docstring. The validation used
+    to refuse a number with 'L must be a matrix or a list of matrices.' or 'L must be a matrix, a vector, or a
+    list thereof.'.
+    """
+
+    def test_a_scalar_implicit_generator_propagates_a_number(self):
+        """step(spin_system,scalar_poly,1,0.1): exp(0.2), a real 1x1."""
+        answer = step(_number_system(), _scalar_polyadic(), 1, 0.1)
+
+        assert answer.shape == (1, 1) and answer.dtype == np.float64
+        np.testing.assert_allclose(answer, [[1.2214027581601696]], rtol=1e-15, atol=0)
+
+    @pytest.mark.parametrize('two', [2, 2.0, np.float64(2), np.int64(2)], ids=lambda number: type(number).__name__)
+    @pytest.mark.parametrize('one', [1, 1.0, np.float64(1), np.int32(1)], ids=lambda number: type(number).__name__)
+    def test_a_number_generator_and_a_number_state(self, two, one):
+        """step(spin_system,2,1,0.1): exp(-0.2i), a 1x1."""
+        answer = step(_number_system(), two, one, 0.1)
+
+        assert answer.shape == (1, 1)
+        np.testing.assert_allclose(answer, [[MATLAB_ROTATION_BY_2]], rtol=1e-15, atol=0)
+
+    def test_a_complex_number_state(self):
+        """step(spin_system,2,1i,0.1): 0.19866933079506124 + 0.98006657784124163i."""
+        answer = step(_number_system(), 2, 1j, 0.1)
+
+        np.testing.assert_allclose(answer, [[1j * MATLAB_ROTATION_BY_2]], rtol=1e-15, atol=0)
+
+    def test_a_complex_number_generator(self):
+        """step(spin_system,2+1i,1,0.1): 1.0831410796080632 - 0.21956356670825239i."""
+        answer = step(_number_system(), 2 + 1j, 1, 0.1)
+
+        np.testing.assert_allclose(answer, [[1.0831410796080632 - 0.21956356670825239j]], rtol=1e-15, atol=0)
+
+    def test_a_list_of_number_generators(self):
+        """step(spin_system,{2,3},1,0.1) and step(spin_system,{2,3,4},1,0.1): the two and three point rules."""
+        two_point = step(_number_system(), [2, 3], 1, 0.1)
+        three_point = step(_number_system(), [2, 3, 4], 1, 0.1)
+
+        np.testing.assert_allclose(two_point, [[MATLAB_ROTATION_BY_2_AND_3]], rtol=1e-15, atol=0)
+        np.testing.assert_allclose(three_point, [[MATLAB_ROTATION_BY_2_3_AND_4]], rtol=1e-15, atol=0)
+
+    def test_a_list_of_scalar_implicit_generators(self):
+        """step(spin_system,{scalar_poly,scalar_poly},1,0.1): exp(0.2)."""
+        answer = step(_number_system(), [_scalar_polyadic(), _scalar_polyadic()], 1, 0.1)
+
+        np.testing.assert_allclose(answer, [[1.2214027581601696]], rtol=1e-15, atol=0)
+
+    def test_a_zero_time_step_gives_the_number_back_as_a_matrix(self):
+        """step(spin_system,[1 0;0 2],5,0): a 1x1 holding 5."""
+        answer = step(_number_system(), np.diag([1.0, 2.0]), 5, 0)
+
+        assert isinstance(answer, np.ndarray) and answer.shape == (1, 1) and answer[0, 0] == 5
+
+    def test_numbers_in_hilbert_space(self):
+        """step(spin_system,2,1,0.1) is 1, step(spin_system,scalar_poly,1,0.1) is exp(0.4) and
+        step(spin_system,{2,3},1,0.1) is 1, in zeeman-hilb."""
+        hilbert = _number_system('zeeman-hilb')
+
+        np.testing.assert_allclose(step(hilbert, 2, 1, 0.1), [[1.0]], rtol=4e-16, atol=0)
+        np.testing.assert_allclose(
+            step(hilbert, _scalar_polyadic(), 1, 0.1), [[1.4918246976412703]], rtol=4e-16, atol=0
+        )
+        np.testing.assert_allclose(step(hilbert, [2, 3], 1, 0.1), [[1.0]], rtol=4e-16, atol=0)
+
+    def test_a_stack_of_number_states_in_hilbert_space(self):
+        """step(spin_system,2,{1,2},0.1) in zeeman-hilb: a cell of the 1x1 matrices 1 and 2."""
+        stack = step(_number_system('zeeman-hilb'), 2, [1, 2], 0.1)
+
+        assert [member.shape for member in stack] == [(1, 1), (1, 1)]
+        np.testing.assert_allclose([member[0, 0] for member in stack], [1.0, 2.0], rtol=4e-16, atol=0)
+
+
+class TestOneElementBesideALargerMatrix:
+    """MATLAB multiplies a 1x1 matrix into a larger one element by element, so a 1x1 generator acts as that multiple
+    of the unit matrix, and in Hilbert space so does a 1x1 state. Every value is MATLAB R2025b's."""
+
+    @pytest.mark.parametrize(
+        'generator',
+        [2, np.array([[2.0]]), sps.csc_matrix([[2.0]])],
+        ids=['a number', 'a 1x1 array', 'a 1x1 sparse matrix'],
+    )
+    def test_a_one_element_generator_rotates_every_element_of_the_state(self, generator):
+        """step(spin_system,2,[1;1],0.1), and step(spin_system,sparse(2),[1 2;3 4],0.1)."""
+        column = step(_number_system(), generator, np.array([[1.0], [1.0]]), 0.1)
+        block = step(_number_system(), generator, np.array([[1.0, 2.0], [3.0, 4.0]]), 0.1)
+
+        np.testing.assert_allclose(column, MATLAB_ROTATION_BY_2 * np.ones((2, 1)), rtol=1e-15, atol=0)
+        np.testing.assert_allclose(block, MATLAB_ROTATION_BY_2 * np.array([[1.0, 2.0], [3.0, 4.0]]), rtol=1e-15, atol=0)
+
+    def test_a_list_of_number_generators_beside_a_vector(self):
+        """step(spin_system,{2,3},[1;1],0.1)."""
+        answer = step(_number_system(), [2, 3], np.array([[1.0], [1.0]]), 0.1)
+
+        np.testing.assert_allclose(answer, MATLAB_ROTATION_BY_2_AND_3 * np.ones((2, 1)), rtol=1e-15, atol=0)
+
+    def test_a_number_generator_leaves_a_density_matrix_as_it_was(self):
+        """step(spin_system,2,[0 1;1 0],0.1) and step(spin_system,{2,3},[0 1;1 0],0.1) in zeeman-hilb: [0 1;1 0]."""
+        hilbert, density = _number_system('zeeman-hilb'), np.array([[0.0, 1.0], [1.0, 0.0]])
+
+        np.testing.assert_allclose(step(hilbert, 2, density, 0.1), density, rtol=4e-16, atol=1e-16)
+        np.testing.assert_allclose(step(hilbert, [2, 3], density, 0.1), density, rtol=4e-16, atol=1e-16)
+
+    def test_a_number_generator_beside_a_stack_of_density_matrices(self):
+        """step(spin_system,2,{[0 1;1 0],[1 0;0 -1]},0.1) in zeeman-hilb: the two matrices."""
+        members = [np.array([[0.0, 1.0], [1.0, 0.0]]), np.diag([1.0, -1.0])]
+        stack = step(_number_system('zeeman-hilb'), 2, members, 0.1)
+
+        for answer, member in zip(stack, members):
+            np.testing.assert_allclose(answer, member, rtol=4e-16, atol=1e-16)
+
+    @pytest.mark.parametrize('state', [3, np.array([[3.0]])], ids=['a number', 'a 1x1 array'])
+    def test_a_one_element_state_in_hilbert_space_is_that_multiple_of_the_unit_matrix(self, state):
+        """step(spin_system,[1 0;0 2],3,0.1) in zeeman-hilb: [3 0;0 3]."""
+        answer = step(_number_system('zeeman-hilb'), np.diag([1.0, 2.0]), state, 0.1)
+
+        np.testing.assert_allclose(answer, 3 * np.eye(2), rtol=4e-16, atol=1e-15)
+
+    def test_a_matrix_generator_and_matrix_state_are_left_as_they_were(self):
+        generator, state = np.diag([1.0, 2.0]), np.array([[1.0], [1.0]])
+        reference = sla.expm(-0.1j * generator) @ state
+
+        np.testing.assert_allclose(step(_number_system(), generator, state, 0.1), reference, rtol=1e-15, atol=0)
+        np.testing.assert_allclose(
+            step(_number_system(), sps.csc_matrix(generator), state, 0.1), reference, rtol=1e-15, atol=0
+        )
+
+
+class TestWhatTheValidationRefuses:
+    """MATLAB's isnumeric is false for a logical and for a character array, so step.m refuses them as a generator,
+    as a state and as a time step, with these messages (MATLAB R2025b; 'list' stands for its 'cell array')."""
+
+    GENERATOR = 'L must be a matrix or a list of matrices.'
+    STATE = 'L must be a matrix, a vector, or a list thereof.'
+    TIME_STEP = 'time_step must be a scalar.'
+
+    @pytest.mark.parametrize(
+        'generator',
+        [
+            True,
+            np.True_,
+            np.diag([1.0, 2.0]) > 0,
+            sps.csc_matrix(np.eye(2) > 0),
+            'a',
+            np.array(['a']),
+            {'a': 1},
+            np.sin,
+        ],
+        ids=['bool', 'numpy bool', 'bool array', 'bool sparse', 'str', 'str array', 'dict', 'function'],
+    )
+    def test_a_generator_that_is_not_numeric(self, generator):
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), generator, np.array([[1.0], [1.0]]), 0.1)
+        assert str(refusal.value) == self.GENERATOR
+
+    @pytest.mark.parametrize(
+        'state',
+        [
+            True,
+            np.False_,
+            np.array([[True], [False]]),
+            sps.csc_matrix(np.eye(2) > 0),
+            'a',
+            np.array(['a', 'b']),
+            {'a': 1},
+        ],
+        ids=['bool', 'numpy bool', 'bool array', 'bool sparse', 'str', 'str array', 'dict'],
+    )
+    def test_a_state_that_is_not_numeric(self, state):
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), np.diag([1.0, 2.0]), state, 0.1)
+        assert str(refusal.value) == self.STATE
+
+    @pytest.mark.parametrize(
+        'time_step',
+        [True, np.True_, '1', b'1', np.array([0.1, 0.2]), [0.1]],
+        ids=['bool', 'numpy bool', 'str', 'bytes', 'vector', 'list'],
+    )
+    def test_a_time_step_that_is_not_a_number(self, time_step):
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), 2, 1, time_step)
+        assert str(refusal.value) == self.TIME_STEP
+
+    def test_a_bool_in_a_list_of_generators(self):
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), [2, True], 1, 0.1)
+        assert str(refusal.value) == self.GENERATOR
+
+    def test_the_checks_run_in_the_order_of_the_m_file(self):
+        """step(spin_system,NaN,'a',0.1) and step(spin_system,NaN,true,0.1) name the state, step(spin_system,'a',
+        Inf,0.1) the generator, and step(spin_system,'a',1,true) the time step: the time step, then the two
+        types, then finiteness."""
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), np.nan, 'a', 0.1)
+        assert str(refusal.value) == self.STATE
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), np.nan, True, 0.1)
+        assert str(refusal.value) == self.STATE
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), 'a', np.inf, 0.1)
+        assert str(refusal.value) == self.GENERATOR
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), 'a', 1, True)
+        assert str(refusal.value) == self.TIME_STEP
+
+    def test_a_number_that_is_not_finite(self):
+        """step(spin_system,NaN,1,0.1) and step(spin_system,2,Inf,0.1)."""
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), np.nan, 1, 0.1)
+        assert str(refusal.value) == 'evolution generator is not finite.'
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), 2, np.inf, 0.1)
+        assert str(refusal.value) == 'state descriptor is not finite.'
+        with pytest.raises(ValueError) as refusal:
+            step(_number_system(), [2, np.nan], 1, 0.1)
+        assert str(refusal.value) == 'evolution generator is not finite.'
+
+    def test_a_complex_time_step_and_numpy_numbers_are_still_taken(self):
+        for time_step in (0.1, np.float64(0.1), np.float32(0.1), 1, np.int64(1), -0.3j, np.complex128(-0.3j)):
+            step(_number_system(), np.diag([1.0, 2.0]), np.array([[1.0], [1.0]]), time_step)
+
+    def test_a_number_state_beside_a_larger_generator_in_liouville_space_is_not_propagated(self):
+        """MATLAB adds the number to every element of a matrix there; the port's matrix product refuses the shapes."""
+        with pytest.raises(ValueError, match='matmul'):
+            step(_number_system(), np.diag([1.0, 2.0]), 1, 0.1)
+
+
+class TestTheTwoRulesTheHeaderGivesForL:
+    """step.m's header: assemble L by hand as H+1i*R+1i*K, and a function handle first of three goes to iserstep."""
+
+    def test_a_relaxation_superoperator_added_as_1j_r_decays_the_state(self):
+        """One proton, R1 = 2/s and R2 = 5/s, L = H + 1j*R: after 0.1 s, Lx is exp(-0.5) of itself and Lz exp(-0.2)."""
+
+        # One proton on resonance, relaxing by T1 and T2 alone
+        inter = {'zeeman': {'scalar': [0.0]}, 'relaxation': ['t1_t2'], 'r1_rates': [2.0], 'r2_rates': [5.0]}
+        inter |= {'rlx_keep': 'labframe', 'equilibrium': 'zero'}
+        spin_system = create({'magnet': 14.1, 'isotopes': ['1H'], 'output': 'hush'}, inter)
+        spin_system = basis(spin_system, {'formalism': 'sphten-liouv', 'approximation': 'none'})
+        H, _ = hamiltonian(assume(spin_system, 'nmr'))
+        R = relaxation(spin_system)
+
+        # Each normalised state loses amplitude at its own rate, its length whatever the Hamiltonian's residue turns
+        for name, rate in (('Lx', 5.0), ('Lz', 2.0)):
+            rho = state(spin_system, name, 0).toarray()
+            rho = rho / np.linalg.norm(rho)
+            stepped = np.asarray(step(spin_system, H + 1j * R, rho, 0.1))
+            assert np.real((rho.conj().T @ stepped)[0, 0]) == pytest.approx(np.exp(-rate * 0.1), rel=0, abs=1e-9)
+            assert np.linalg.norm(stepped) == pytest.approx(np.exp(-rate * 0.1), rel=0, abs=1e-12)
+
+    def test_a_callable_a_time_and_a_method_go_to_iserstep(self, monkeypatch):
+        """step(spin_system, [L(t, rho), t, method], rho, dt) is iserstep's answer to the same four arguments."""
+
+        # A stand-in for iserstep that records what it is handed
+        handed = []
+
+        def stand_in(spin_system, L, rho, time_step):
+            handed.append((spin_system, L, rho, time_step))
+            return 'iserstep answer'
+
+        monkeypatch.setattr(iserstep_module, 'iserstep', stand_in)
+
+        # The state-dependent generator, the current time and the method
+        spin_system = _number_system()
+        generator = [lambda t, rho: np.eye(2), 0.25, 'LG4']
+        rho = np.array([[1.0], [0.0]])
+        assert step(spin_system, generator, rho, 1e-3) == 'iserstep answer'
+        assert len(handed) == 1
+        assert handed[0][0] is spin_system and handed[0][1] is generator and handed[0][2] is rho
+        assert handed[0][3] == 1e-3
+
+
+# --------------------------------------------------------------------------
+# step.m indexes rho by the loop variable in both of its loops over a stack: a worker is sent its own members
+# --------------------------------------------------------------------------
+
+# The two loops over a stack: the name, the tols.small_matrix that opens it at dimension 4, and the name of its body
+_STACK_LOOPS = [
+    pytest.param(200, '_bypass_algorithm', id='small-matrix bypass'),
+    pytest.param(0, '_step_algorithm', id='commutator series'),
+]
+
+
+def _parfor_spy(monkeypatch, in_process=False):
+    """Record the body, the items, the broadcast and the options of every parfor() call step() makes, and run the real
+    loop: as step() asked for it, or in this process."""
+
+    real_parfor = step_module.parfor
+    calls = []
+
+    def spy(body, items, broadcast=(), **options):
+        items = list(items)
+        calls.append({'body': body, 'items': items, 'broadcast': broadcast, 'options': dict(options)})
+        if in_process:
+            options = {**options, 'serial': True}
+        return real_parfor(body, items, broadcast, **options)
+
+    monkeypatch.setattr(step_module, 'parfor', spy)
+    return calls
+
+
+def _stack_problem(n_members, dim=4):
+    """A Hermitian generator, a stack of Hermitian matrices and a time step. The generator and the leading members
+    are the same at every stack length."""
+
+    rng = np.random.default_rng(20261208)
+    root = rng.standard_normal((dim, dim)) + 1j * rng.standard_normal((dim, dim))
+    stack = []
+    for n in range(n_members):
+        coherence = rng.standard_normal((dim, dim)) + 1j * rng.standard_normal((dim, dim))
+        stack.append(coherence + coherence.conj().T)
+    return root + root.conj().T, stack, 0.05
+
+
+def _wide_sparse_problem(n_members, dim):
+    """A sparse tridiagonal Hermitian generator, and a stack of sparse matrices of one population and one coherence
+    each, at a dimension the small-matrix bypass does not take."""
+
+    coupling = 0.3 * np.ones(dim - 1)
+    generator = sps.diags([coupling, np.linspace(-1.0, 1.0, dim), coupling], [-1, 0, 1], format='csc')
+    stack = []
+    for n in range(n_members):
+        member = sps.lil_matrix((dim, dim))
+        member[n, n] = 1.0
+        member[n, n + 1] = 0.5
+        member[n + 1, n] = 0.5
+        stack.append(member.tocsc())
+    return generator, stack, 0.25
+
+
+def _rotated(generator, member, time_step):
+    """expm(-1i*L*t)*rho*expm(-1i*L*t)' from scipy's expm, in full storage."""
+
+    generator = generator.toarray() if sps.issparse(generator) else np.asarray(generator)
+    member = member.toarray() if sps.issparse(member) else np.asarray(member)
+    propagator = sla.expm(-1j * generator * time_step)
+    return propagator @ member @ propagator.conj().T
+
+
+def _assert_same_stack_bytes(answer, reference):
+    """Two stacks of the same members to the byte, in the same order, dense or sparse."""
+
+    assert isinstance(answer, list) and isinstance(reference, list) and len(answer) == len(reference)
+    for member, reference_member in zip(answer, reference):
+        assert type(member) is type(reference_member)
+        if sps.issparse(member):
+            assert member.shape == reference_member.shape
+            for part in ('data', 'indices', 'indptr'):
+                assert getattr(member, part).dtype == getattr(reference_member, part).dtype
+                assert getattr(member, part).tobytes() == getattr(reference_member, part).tobytes()
+        else:
+            _assert_same_bytes(member, reference_member)
+
+
+@pytest.mark.parametrize('small_matrix, body_name', _STACK_LOOPS)
+def test_each_member_of_a_stack_is_an_item_and_the_broadcast_holds_no_member(monkeypatch, small_matrix, body_name):
+    """Every worker is sent the broadcast, so it holds what every member needs whole: the propagator in the bypass, and
+    the spin system, the generator and the timing in the commutator series. A member goes, as its item, to the one
+    worker that runs it."""
+
+    # Record the loop's items and broadcast
+    calls = _parfor_spy(monkeypatch)
+    spin_system = _spin_system(small_matrix=small_matrix)
+    generator, stack, time_step = _stack_problem(5)
+    answer = step(spin_system, generator, stack, time_step)
+
+    # One loop, over the body of this branch
+    assert len(calls) == 1
+    call = calls[0]
+    assert call['body'] is getattr(step_module, body_name)
+
+    # The items: the members themselves, in the order of the stack
+    assert len(call['items']) == len(stack)
+    assert all(item is member for item, member in zip(call['items'], stack))
+
+    # The broadcast: no stack and no member of one
+    assert not any(isinstance(element, list) for element in call['broadcast'])
+    assert not any(element is member for element in call['broadcast'] for member in stack)
+    if body_name == '_bypass_algorithm':
+        # The propagator alone, the loop not held back by the call, and sixteen members to a task
+        assert len(call['broadcast']) == 1
+        np.testing.assert_allclose(call['broadcast'][0], sla.expm(-1j * generator * time_step), rtol=0, atol=1e-13)
+        assert call['options'] == {'serial': False, 'chunksize': 16}
+    else:
+        # The spin system, the generator, the time step and one substep, and a short stack run in this process
+        assert len(call['broadcast']) == 4
+        assert call['broadcast'][0] is spin_system and call['broadcast'][1] is generator
+        assert call['broadcast'][2] == time_step and call['broadcast'][3] == 1
+        assert call['options'] == {'serial': True}
+
+    # The answer: every member rotated, in the order of the stack
+    assert isinstance(answer, list) and len(answer) == len(stack)
+    for answer_member, member in zip(answer, stack):
+        np.testing.assert_allclose(answer_member, _rotated(generator, member, time_step), rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('small_matrix, body_name', _STACK_LOOPS)
+def test_what_every_worker_is_sent_does_not_grow_with_the_stack(monkeypatch, small_matrix, body_name):
+    """Pickled element by element, apart from the spin system, the broadcast of a stack of eight is the bytes of the
+    broadcast of a stack of two under the same generator."""
+
+    # Record the loop's broadcast at two stack lengths
+    calls = _parfor_spy(monkeypatch)
+    spin_system = _spin_system(small_matrix=small_matrix)
+    for n_members in (2, 8):
+        generator, stack, time_step = _stack_problem(n_members)
+        step(spin_system, generator, stack, time_step)
+    assert [len(call['items']) for call in calls] == [2, 8]
+    sent = [[pickle.dumps(element) for element in call['broadcast'] if element is not spin_system] for call in calls]
+
+    # The same bytes at both lengths, and the members' own bytes do grow
+    assert sent[0] == sent[1]
+    assert len(pickle.dumps(_stack_problem(8)[1])) > 3 * len(pickle.dumps(_stack_problem(2)[1]))
+
+
+def test_a_single_matrix_through_the_commutator_series_is_the_one_item(monkeypatch):
+    """step.m wraps a matrix into a cell array of one for the loop and strips the cell array afterwards."""
+
+    calls = _parfor_spy(monkeypatch)
+    spin_system = _spin_system(small_matrix=0)
+    generator, stack, time_step = _stack_problem(1)
+    answer = step(spin_system, generator, stack[0], time_step)
+
+    # One item, the matrix itself, and the matrix comes back bare
+    assert len(calls) == 1 and len(calls[0]['items']) == 1
+    assert calls[0]['items'][0] is stack[0]
+    assert not any(isinstance(element, list) for element in calls[0]['broadcast'])
+    assert isinstance(answer, np.ndarray)
+    np.testing.assert_allclose(answer, _rotated(generator, stack[0], time_step), rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('storage', ['dense', 'sparse'])
+def test_the_body_of_the_bypass_rotates_the_member_it_is_given(storage):
+    """rho{n}=P*rho{n}*P': the body takes one member and the propagator, and answers with the similarity transform."""
+
+    generator, stack, time_step = _stack_problem(2)
+    member = sps.csc_matrix(stack[1]) if storage == 'sparse' else stack[1]
+    propagator = sla.expm(-1j * generator * time_step)
+    answer = step_module._bypass_algorithm(member, propagator)
+    np.testing.assert_allclose(
+        np.asarray(answer), np.einsum('ab,bc,dc->ad', propagator, stack[1], propagator.conj()), rtol=0, atol=1e-13
+    )
+
+
+@pytest.mark.parametrize('storage', ['dense', 'sparse'])
+def test_the_body_of_the_commutator_series_rotates_the_member_it_is_given(storage):
+    """rho{k}=comm_series(spin_system,L,rho{k},time_step,nsteps): the body takes one member, then the spin system, the
+    generator, the time step and the substep count, and answers with the similarity transform under scipy's expm."""
+
+    generator, stack, time_step = _stack_problem(2)
+    spin_system = _spin_system(small_matrix=0)
+    operands = (sps.csc_matrix(generator), sps.csc_matrix(stack[1])) if storage == 'sparse' else (generator, stack[1])
+    for nsteps in (1, 3):
+        answer = step_module._step_algorithm(operands[1], spin_system, operands[0], time_step, nsteps)
+        answer = answer.toarray() if sps.issparse(answer) else np.asarray(answer)
+        np.testing.assert_allclose(answer, _rotated(generator, stack[1], time_step), rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    'n_members, dim, held_back',
+    [(33, 257, False), (32, 257, True), (33, 256, True)],
+    ids=['33 members of dimension 257', '32 members', 'dimension 256'],
+)
+def test_the_commutator_series_holds_a_short_or_a_small_stack_back(monkeypatch, n_members, dim, held_back):
+    """step.m: parfor_makes_sense=(size(rho{1},1)>256)&&(numel(rho)>32)&&..., read from the stack before the loop; the
+    members are the items on either side of it."""
+
+    calls = _parfor_spy(monkeypatch, in_process=True)
+    spin_system = _spin_system()
+    generator, stack, time_step = _wide_sparse_problem(n_members, dim)
+    answer = step(spin_system, generator, stack, time_step)
+
+    # The site's condition, and the same items and broadcast whichever way it falls
+    assert len(calls) == 1
+    call = calls[0]
+    assert call['body'] is step_module._step_algorithm
+    assert call['options'] == {'serial': held_back}
+    assert len(call['items']) == n_members
+    assert all(item is member for item, member in zip(call['items'], stack))
+    assert call['broadcast'][0] is spin_system and call['broadcast'][1] is generator
+    assert call['broadcast'][2:] == (time_step, 1)
+
+    # The first and the last member, against scipy's expm
+    for n in (0, n_members - 1):
+        np.testing.assert_allclose(answer[n].toarray(), _rotated(generator, stack[n], time_step), rtol=0, atol=1e-12)
+
+
+def test_a_stack_on_the_device_travels_as_items_on_the_device(monkeypatch):
+    """Under a spin system with 'gpu' the bypass uploads the members and exponentiates on the device, so the items and
+    the propagator are device arrays; with a stand-in for the device, and the loop run in this process."""
+
+    monkeypatch.setattr('spintropy.kernel.backend._active_backend', _HostRefusingBackend())
+    calls = _parfor_spy(monkeypatch, in_process=True)
+    spin_system = _spin_system()
+    spin_system['sys']['enable'] = ['gpu']
+    generator, stack, time_step = _stack_problem(3)
+    answer = step(spin_system, generator, stack, time_step)
+
+    # Each item is its member on the device, and the broadcast is the propagator on the device
+    assert len(calls) == 1
+    call = calls[0]
+    assert call['body'] is step_module._bypass_algorithm
+    assert len(call['items']) == len(stack)
+    assert all(isinstance(item, DeviceArray) and item.array is member for item, member in zip(call['items'], stack))
+    assert len(call['broadcast']) == 1 and isinstance(call['broadcast'][0], DeviceArray)
+    assert call['options'] == {'serial': False, 'chunksize': 16}
+
+    # The members come back on the device, rotated
+    assert isinstance(answer, list) and len(answer) == len(stack)
+    for answer_member, member in zip(answer, stack):
+        assert isinstance(answer_member, DeviceArray)
+        np.testing.assert_allclose(answer_member.array, _rotated(generator, member, time_step), rtol=0, atol=1e-12)
+
+
+@needs_a_pool
+@pytest.mark.parametrize('loop', ['small-matrix bypass', 'small-matrix bypass, sparse members', 'commutator series'])
+def test_the_pool_gives_the_in_process_loops_bytes(monkeypatch, loop):
+    """A stack whose members travel to the workers as items comes back in the order of the stack, with the bytes the
+    same loop gives in this process."""
+
+    # A stack for the loop: 37 small matrices, which the bypass sends as two tasks of sixteen and one of five, or 33
+    # sparse ones of dimension 257, which the series takes to the pool one to a task
+    spin_system = _spin_system()
+    if loop == 'commutator series':
+        generator, stack, time_step = _wide_sparse_problem(33, 257)
+    else:
+        generator, stack, time_step = _stack_problem(37)
+    if loop == 'small-matrix bypass, sparse members':
+        stack = [sps.csc_matrix(member) for member in stack]
+
+    # Through a pool that this call builds
+    parallel_module._shutdown_pool()
+    pooled = step(spin_system, generator, stack, time_step)
+    assert parallel_module._running_pool_width() is not None
+
+    # In this process
+    calls = _parfor_spy(monkeypatch, in_process=True)
+    in_process = step(spin_system, generator, stack, time_step)
+    assert len(calls) == 1 and calls[0]['options']['serial'] is False
+    assert calls[0]['options'].get('chunksize', 1) == (1 if loop == 'commutator series' else 16)
+    _assert_same_stack_bytes(pooled, in_process)
+
+    # The first and the last member, against scipy's expm
+    for n in (0, len(stack) - 1):
+        member = pooled[n].toarray() if sps.issparse(pooled[n]) else pooled[n]
+        np.testing.assert_allclose(member, _rotated(generator, stack[n], time_step), rtol=0, atol=1e-12)

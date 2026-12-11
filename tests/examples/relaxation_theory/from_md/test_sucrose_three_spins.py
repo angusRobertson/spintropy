@@ -30,7 +30,7 @@ a stand-in `ngce()` that returns zero matrices:
 - **Each frame Hamiltonian is the dipolar Hamiltonian of that frame alone.**
   Its eigenvalues must be the differences E_i - E_j of the eigenvalues of the
   textbook three-proton dipolar Hamiltonian, written here from Pauli matrices
-  and CODATA 2018 constants for that frame's coordinates. A commutation
+  and CODATA 2022 constants for that frame's coordinates. A commutation
   superoperator's spectrum is fixed by its Hamiltonian in any complete
   basis, and the example's basis (`approximation='none'`) is complete.
 - **The analytical Redfield rates are MATLAB's.** `red_rates` depends only on
@@ -91,10 +91,10 @@ MATLAB_RED_RATES = np.array([
 ])
 # fmt: on
 
-# CODATA 2018: proton gyromagnetic ratio (rad/s/T), reduced Planck constant (J s), mu0/(4 pi) (N/A^2)
-PROTON_GAMMA = 2.6752218744e8
+# CODATA 2022: proton gyromagnetic ratio (rad/s/T), reduced Planck constant (J s), mu0/(4 pi) (N/A^2)
+PROTON_GAMMA = 2.6752218708e8
 REDUCED_PLANCK = 1.054571817e-34
-MU0_OVER_FOUR_PI = 1.00000000055e-7
+MU0_OVER_FOUR_PI = 1.25663706127e-6 / (4 * np.pi)
 
 
 class _StopAtNgce(Exception):

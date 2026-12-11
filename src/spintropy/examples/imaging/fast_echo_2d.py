@@ -62,7 +62,8 @@ def fast_echo_2d():
     # Disable path tracing
     sys['disable'] = ['pt']
 
-    # GPU acceleration (uncomment if available)
+    # Optional GPU arithmetic
+
     # sys['enable'] = ['gpu']
 
     # Basis set

@@ -187,3 +187,45 @@ def test_matrix_cores_print_as_they_did(capsys):
         '            matrix 1 [2x2]',
         '            matrix 2 [1x1]',
     ]
+
+
+def _implicit_core():
+    """An implicit core of a complex 2x3 matrix."""
+    matrix = np.array([[1 + 2j, 2 - 1j, 3], [4, 5j, 6 - 2j]])
+    return {'action': lambda x: matrix @ x, 'adjoint': lambda x: matrix.conj().T @ x, 'dims': [2, 3]}
+
+
+def test_what_matlab_printed_for_an_implicit_core(capsys):
+    """polinfo(polyadic({{core}})), with core an implicit core of a 2x3 matrix: the handle line carries the
+    stored dimensions."""
+    polinfo(Polyadic([[_implicit_core()]]))
+    assert capsys.readouterr().out == 'polyadic [2x3]\n    kron 1\n        handle 1 [2x3]\n'
+
+
+def test_what_matlab_printed_for_an_implicit_core_under_a_prefix(capsys):
+    """polinfo(prefix(sparse(2*eye(4)),p),0,'implicit'), with p=polyadic({{core,B},{C,D}}), B and C 2x2 and D 2x3."""
+    p = Polyadic([[_implicit_core(), np.ones((2, 2))], [np.ones((2, 2)), np.ones((2, 3))]])
+    polinfo(prefix(sps.csc_matrix(2 * np.eye(4)), p), 0, 'implicit')
+    assert capsys.readouterr().out == (
+        'implicit [4x6]\n'
+        '    prefix:\n'
+        '        matrix 1 [4x4]\n'
+        '    kron 1\n'
+        '        handle 1 [2x3]\n'
+        '        matrix 2 [2x2]\n'
+        '    kron 2\n'
+        '        matrix 1 [2x2]\n'
+        '        matrix 2 [2x3]\n'
+    )
+
+
+def test_a_handle_in_a_later_place_prints_its_own_number_and_dimensions(capsys):
+    """The number is the core's place in its term, and the dimensions are the ones stored for that place."""
+    polinfo(Polyadic([[np.ones((4, 4)), Opium(2, 1), _implicit_core()]]))
+    assert capsys.readouterr().out.splitlines() == [
+        'polyadic [16x24]',
+        '    kron 1',
+        '        matrix 1 [4x4]',
+        '        opium  2 [2x2]',
+        '        handle 3 [2x3]',
+    ]

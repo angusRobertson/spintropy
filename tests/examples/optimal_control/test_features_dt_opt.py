@@ -39,11 +39,11 @@ DT_OLD = 10.0 * np.array([3.0, 4.0, 1.0, 3.0, 4.0, 1.0])
 
 #: fmincon's dt_new for features_dt_opt.m, from MATLAB R2025b.
 MATLAB_DT_NEW = np.array(
-    [31.09746082979546, 41.64726339476189, 8.1429303732396, 28.24840509363143, 40.15274555666029, 10.71119475191131]
+    [31.096863720201604, 41.64712058032401, 8.143348244939302, 28.24843394423308, 40.15257298214899, 10.711660528153018]
 )
 
 #: The largest difference from MATLAB's dt_new allowed, relative to the larger duration. The
-#: example's answer lies 2.3e-6 away, and SLSQP, which stops on its own convergence test, ends
+#: example's answer lies 2.2e-6 away, and SLSQP, which stops on its own convergence test, ends
 #: 3.7e-4 away. A 1e-6 test on the gradient leaves an answer up to about 3.5e-5 from the exact
 #: optimum here, since the smallest curvature along the constraint is 1.7e-3 per square
 #: microsecond, and this bound sits above that and seven times below SLSQP's answer.

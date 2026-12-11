@@ -69,7 +69,7 @@ def validate(p: Polyadic) -> None:
         if not isinstance(p.cores[n], list):
             raise ValueError('p.cores structure must be [[numeric,...],...]')
         for k in range(len(p.cores[n])):
-            if not _is_numeric(p.cores[n][k]):
+            if not _is_numeric(p.cores[n][k]) and not callable(p.cores[n][k]):
                 raise ValueError('p.cores structure must be [[numeric,...],...]')
             if isinstance(p.cores[n][k], Polyadic):
                 validate(p.cores[n][k])
@@ -90,8 +90,12 @@ def validate(p: Polyadic) -> None:
     num_cores = len(p.cores)
     core_dims = np.zeros((num_cores, 2), dtype=int)
     for n in range(num_cores):
-        nrows_list = [_get_shape(p.cores[n][k])[0] for k in range(len(p.cores[n]))]
-        ncols_list = [_get_shape(p.cores[n][k])[1] for k in range(len(p.cores[n]))]
+        dims = list(p.core_dims[n])
+        for k in range(len(dims)):
+            if dims[k] is None:
+                dims[k] = _get_shape(p.cores[n][k])
+        nrows_list = [dims[k][0] for k in range(len(dims))]
+        ncols_list = [dims[k][1] for k in range(len(dims))]
         core_dims[n, 0] = int(np.prod(nrows_list))
         core_dims[n, 1] = int(np.prod(ncols_list))
     if not (np.all(core_dims[:, 0] == core_dims[0, 0]) and np.all(core_dims[:, 1] == core_dims[0, 1])):
@@ -143,7 +147,7 @@ def _get_shape(obj: np.ndarray | sps.spmatrix | Polyadic | complex) -> tuple[int
         from spintropy.kernel.overloads.polyadic.size import size as psize
 
         return tuple(psize(obj))
-    if hasattr(obj, 'shape'):
+    if len(getattr(obj, 'shape', ())) > 0:
         return obj.shape
     # Scalar
     return (1, 1)

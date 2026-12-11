@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "spintropy-demodata-gaussian"
-version = "2.13.0"
+version = "2.13.1"
 description = "Spintropy demonstration data: Gaussian 09/16 output files"
 readme = "README.md"
 requires-python = ">=3.11"

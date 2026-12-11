@@ -1,6 +1,6 @@
 """
 1H-1H-15N NOESY-HSQC spectrum of 15N-labelled ubiquitin at 900
-MHz with 65 ms mixing time. It is assumed that the protein is
+MHz with 90 ms mixing time. It is assumed that the protein is
 not 13C-labelled. Specific positions are deuterated, and deuterium
 nuclei are simulated explicitly as spin-1 particles.
 
@@ -40,6 +40,8 @@ def noesyhsqc_ubiquitin_deut():
     options = {'pdb_mol': 1,
                'select': 'all',
                'noshift': 'delete',
+               # DIV: 266c1dfd56377e0575e34d
+               'csa_file': demodata_path('csa', '1D3Z.csa'),
                'deuterate': ['HA', 'HB', 'HB1', 'HB2', 'HB3',
                              'HG', 'HG1', 'HG2', 'HG3',
                              'HD', 'HD1', 'HD2', 'HD3',
@@ -72,7 +74,7 @@ def noesyhsqc_ubiquitin_deut():
     bas['prox_level'] = 3
 
     # Algorithmic options
-    sys['enable'] = ['prop_cache', 'greedy']
+    sys['enable'] = ['zte', 'prop_cache', 'greedy']
     sys['disable'] = ['asyredf']
 
     # Create the spin system structure

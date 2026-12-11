@@ -54,6 +54,9 @@ def inept_strychnine():
     parameters['spins'] = ['13C', '1H']
     parameters['J'] = 150
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Create the spin system structure
     spin_system = create(sys, inter)
 
@@ -64,10 +67,11 @@ def inept_strychnine():
     spectrum = np.zeros(parameters['zerofill'], dtype=complex)
 
     # Loop over isotopomers
+    # KEEP: e6688330169d3b72eabea4
     spectrum = parfor(
         isotopomer_fid_1d,
-        range(len(subsystems)),
-        (subsystems, bas, parameters, spin_system, inept, [['exp', 6]]),
+        subsystems,
+        (bas, parameters, spin_system, inept, [['exp', 6]]),
         reduction=operator.add,
         initial=spectrum,
     )

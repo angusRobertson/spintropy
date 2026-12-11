@@ -118,7 +118,7 @@ def difluoroheptane():
     bas['projections'] = [1]
 
     # Greedy parallelisation ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

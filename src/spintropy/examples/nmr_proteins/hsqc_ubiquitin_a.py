@@ -52,7 +52,7 @@ def hsqc_ubiquitin_a():
     bas['prox_level'] = 1
 
     # Algorithmic options ('gpu' may be added to the list)
-    sys['enable'] = ['greedy']
+    sys['enable'] = ['zte', 'greedy']
 
     # Spinach housekeeping
     spin_system = create(sys, inter)

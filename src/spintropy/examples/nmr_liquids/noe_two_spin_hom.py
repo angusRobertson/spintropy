@@ -64,6 +64,9 @@ def noe_two_spin_hom():
     inter['temperature'] = 298
     inter['tau_c'] = [1e-9]
 
+    # Enable zero track elimination
+    sys['enable'] = ['zte']
+
     # Spinach housekeeping
     spin_system = create(sys, inter)
     spin_system = basis(spin_system, bas)

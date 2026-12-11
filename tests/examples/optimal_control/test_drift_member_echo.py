@@ -27,8 +27,9 @@ The load-bearing claims:
 - the body pickles by qualified name, which is the whole point of the file;
 - the broadcast the example builds pickles too;
 - the control operators arrive as the literal pair, not through `control`;
-- the item index selects `control['drifts'][n][0]`, and BOTH `evolution`
-  calls get that same drift, as in static_powder_control.m;
+- the item is one member's entry of the drift ensemble, its first element
+  reaches `shaped_pulse_xy`, BOTH `evolution` calls get that same drift, as in
+  static_powder_control.m, and the body reads no drift from `control`;
 - the first `evolution` propagates the pulsed state and the second the
   target itself, with `rho_targ` as the coil of both -- the asymmetry that
   makes one trajectory the echo and the other the ideal FID;
@@ -127,13 +128,14 @@ def recorded(monkeypatch):
     return seen
 
 
-def _control(ndrifts=3):
-    """The parts of the example's control structure the body reads."""
-    return {
-        'drifts': [[np.full((2, 2), float(n))] for n in range(ndrifts)],
-        'operators': [np.eye(2), 2 * np.eye(2)],
-        'pulse_dt': 2e-6 * np.ones(100),
-    }
+def _control():
+    """The field of the example's control structure that every member reads."""
+    return {'pulse_dt': 2e-6 * np.ones(100)}
+
+
+def _drifts(ndrifts=3):
+    """A drift ensemble in the example's layout: one single-element list per member."""
+    return [[np.full((2, 2), float(n))] for n in range(ndrifts)]
 
 
 class TestTheBodyCrossesToAWorker:
@@ -187,9 +189,9 @@ class TestTheControlOperatorsAreTheLiteralPair:
         would compute the same numbers and would erase the textual difference
         that keeps this body separate from mas_powder_control's.
         """
-        control = _control()
+        control = {**_control(), 'operators': [np.eye(2), 2 * np.eye(2)]}
         Dx, Dy = np.eye(2), 2 * np.eye(2)
-        drift_member_echo(0, {}, control, Dx, Dy, np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_echo(_drifts()[0], {}, control, Dx, Dy, np.ones(100), np.zeros(100), None, np.zeros(4))
         controls = recorded['pulse'][2]
         assert controls[0] is Dx
         assert controls[1] is Dy
@@ -199,14 +201,16 @@ class TestTheControlOperatorsAreTheLiteralPair:
         """static_powder_control.m builds CLx/CLy BEFORE the parfor, so
         both are loop-invariant and neither is rebuilt in the body."""
         CLx, CLy = np.ones(100), np.zeros(100)
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), CLx, CLy, None, np.zeros(4))
+        drift_member_echo(_drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), CLx, CLy, None, np.zeros(4))
         amplitudes = recorded['pulse'][3]
         assert amplitudes[0] is CLx
         assert amplitudes[1] is CLy
 
     def test_the_slice_grid_and_method_are_the_m_source_ones(self, recorded):
         control = _control()
-        drift_member_echo(0, {}, control, np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_echo(
+            _drifts()[0], {}, control, np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
+        )
         assert recorded['pulse'][4] is control['pulse_dt']
         assert recorded['pulse'][6] == 'expv-pwc'
 
@@ -214,19 +218,33 @@ class TestTheControlOperatorsAreTheLiteralPair:
 class TestTheTwoEvolutionCalls:
     """The asymmetry of static_powder_control.m's two evolution calls is the physics."""
 
-    def test_both_calls_receive_the_same_nth_drift(self, recorded):
-        control = _control()
-        drift_member_echo(2, {}, control, np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4))
-        assert recorded['pulse'][1] is control['drifts'][2][0]
-        assert recorded['evolution'][0][1] is control['drifts'][2][0]
-        assert recorded['evolution'][1][1] is control['drifts'][2][0]
+    def test_the_pulse_and_both_calls_receive_the_first_element_of_the_item(self, recorded):
+        drifts = _drifts()
+        drift_member_echo(
+            drifts[2], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
+        )
+        assert recorded['pulse'][1] is drifts[2][0]
+        assert recorded['evolution'][0][1] is drifts[2][0]
+        assert recorded['evolution'][1][1] is drifts[2][0]
+
+    def test_the_body_reads_no_drift_from_control(self, recorded):
+        """The drift comes from the item alone: a `control` that still carried an
+        ensemble would not be read, so the loop has no reason to broadcast one."""
+        drifts = _drifts()
+        decoys = [[np.full((2, 2), -1.0)] for _ in drifts]
+        control = {**_control(), 'drifts': decoys}
+        drift_member_echo(drifts[1], {}, control, np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, None)
+        assert recorded['pulse'][1] is drifts[1][0]
+        assert [call[1] for call in recorded['evolution']] == [drifts[1][0]] * 2
 
     def test_the_first_call_propagates_the_pulsed_state(self, recorded):
         """Untransformed, and asserted by value as well as by identity: the
         conjugation of static_powder_control.m's `coil'*rho` lives inside `evolution()`,
         so a body that conjugated `rho` on the way in would be wrong twice."""
         rho_targ = np.zeros(4)
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ)
+        drift_member_echo(
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ
+        )
         assert recorded['evolution'][0][3] is recorded['rho']
         assert np.array_equal(recorded['evolution'][0][3], RHO)
         assert not np.array_equal(recorded['evolution'][0][3], RHO.conj())
@@ -235,32 +253,40 @@ class TestTheTwoEvolutionCalls:
         """`evolution(...,rho_targ,rho_targ,...)` -- the ideal FID. It reads like
         a copy-paste slip and it is the point of the example."""
         rho_targ = np.zeros(4)
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ)
+        drift_member_echo(
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ
+        )
         assert recorded['evolution'][1][3] is rho_targ
         assert recorded['evolution'][1][3] is not recorded['rho']
 
     def test_the_target_is_the_coil_of_both_calls(self, recorded):
         rho_targ = np.zeros(4)
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ)
+        drift_member_echo(
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, rho_targ
+        )
         assert recorded['evolution'][0][2] is rho_targ
         assert recorded['evolution'][1][2] is rho_targ
 
     def test_the_timestep_step_count_and_mode_are_the_m_source_ones(self, recorded):
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_echo(
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
+        )
         for call in recorded['evolution']:
             assert call[4] == TIMESTEP
             assert call[5] == NSTEPS
             assert call[6] == 'observable'
 
     def test_evolution_is_called_exactly_twice(self, recorded):
-        drift_member_echo(0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4))
+        drift_member_echo(
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
+        )
         assert len(recorded['evolution']) == 2
 
     def test_the_return_is_the_pair_in_optim_then_ideal_order(self, recorded):
         """The call site unpacks `fid_optim, fid_ideal`; swapping them would put
         the echo where the ideal FID belongs and still plot."""
         out = drift_member_echo(
-            0, {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
+            _drifts()[0], {}, _control(), np.eye(2), 2 * np.eye(2), np.ones(100), np.zeros(100), None, np.zeros(4)
         )
         assert isinstance(out, tuple)
         assert len(out) == 2
@@ -386,7 +412,7 @@ class TestTheSignatureMatchesTheCallSite:
 
     def test_the_body_takes_the_item_first_then_the_broadcast(self):
         names = list(inspect.signature(drift_member_echo).parameters)
-        assert names == ['n', 'spin_system', 'control', 'Dx', 'Dy', 'CLx', 'CLy', 'rho_init', 'rho_targ']
+        assert names == ['member_drifts', 'spin_system', 'control', 'Dx', 'Dy', 'CLx', 'CLy', 'rho_init', 'rho_targ']
 
     def test_the_module_defines_exactly_one_function(self):
         """One function per distinct .m loop-body text, and no accidental import

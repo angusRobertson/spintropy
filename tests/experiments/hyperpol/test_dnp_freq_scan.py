@@ -24,11 +24,23 @@ an unguarded case would compare the serial path against itself and report a
 pass. Those cases skip instead. The write-through cases are guarded on the
 ``serial=False`` parameter alone, because ``serial=True`` is meaningful on any
 machine and is in fact the only path that could corrupt a caller's object.
+
+The last section covers the Fokker-Planck path's two routes. With the
+polyadic option and the `fp-gmres` method the phase derivative is an implicit
+FFT and GMRES runs on actions, preconditioned by spin-sized Fourier blocks;
+every other combination keeps the explicit matrices. Both are compared with a
+dense solve written out in this module from `np.kron` and a dense Fourier
+derivative, which uses none of the code under test.
+
+The grumble's first check is pinned as well: an H, R or K that MATLAB's
+isnumeric would call not numeric (a boolean array, dense or sparse, a text
+array, an object array) is refused with the .m's message.
 """
 
 from __future__ import annotations
 
 import os
+import re
 
 import numpy as np
 import pytest
@@ -36,8 +48,9 @@ import scipy.sparse as sps
 import scipy.sparse.linalg as spla
 from scipy.sparse.linalg._dsolve import _superlu as superlu_module
 
+import spintropy.experiments.hyperpol.dnp_freq_scan as module
 from conftest import needs_a_pool
-from spintropy import parfor, spin
+from spintropy import Polyadic, parfor, spin
 from spintropy.experiments.hyperpol.dnp_freq_scan import (
     _dnp_freq_scan_fp_algorithm,
     _dnp_freq_scan_lvn_algorithm,
@@ -140,7 +153,11 @@ def _fp_case(seed=0, n_coils=2, spc_dim=3):
     parameters = {'method': 'fp-backs', 'coil': coil, 'mw_pwr': 0.7}
     mw_frq = np.linspace(-3.0, 3.0, NFRQ)
 
-    broadcast = (mw_frq, parameters, H_rep, R_rep, K_rep, MW, PT, b, spn_dim, spc_dim)
+    # The explicit route never reads the last two entries, the spin-sized generator and the phase wave numbers
+    static_gen = H + 1j * R + 1j * K
+    wave_nums = 1j * np.fft.fftfreq(spc_dim, 1 / spc_dim)
+
+    broadcast = (mw_frq, parameters, H_rep, R_rep, K_rep, MW, PT, b, spn_dim, spc_dim, False, static_gen, wave_nums)
     return list(range(NFRQ)), broadcast
 
 
@@ -420,6 +437,55 @@ class TestTheConditionNumberGuard:
         assert dnp_freq_scan(*self._arguments('ill', theories=[theory])).shape == (NFRQ, 2)
 
 
+def _nonzero_pattern(matrix):
+    """The boolean pattern of a dense or sparse matrix's non-zero elements, as a dense array."""
+    return (matrix.toarray() if sps.issparse(matrix) else np.asarray(matrix)) != 0
+
+
+class TestTheMatricesMustBeNumeric:
+    """The .m refuses an H, R or K for which isnumeric is false, as it is for a logical or a character array."""
+
+    @pytest.mark.parametrize('position', [2, 3, 4], ids=['H', 'R', 'K'])
+    @pytest.mark.parametrize(
+        'not_numeric',
+        [
+            _nonzero_pattern,
+            lambda matrix: sps.csc_matrix(_nonzero_pattern(matrix)),
+            lambda matrix: np.full(matrix.shape, 'a'),
+            lambda matrix: np.zeros(matrix.shape, dtype=object),
+        ],
+        ids=['boolean', 'boolean_sparse', 'text', 'object'],
+    )
+    def test_a_matrix_that_is_not_numeric_is_refused(self, position, not_numeric):
+        arguments = list(TestTheConditionNumberGuard()._arguments('well'))
+        arguments[position] = not_numeric(arguments[position])
+        message = '^' + re.escape('H, R and K arguments must be matrices.') + '$'
+        with pytest.raises(ValueError, match=message):
+            dnp_freq_scan(*arguments)
+
+    def test_the_same_arguments_with_numeric_matrices_pass(self):
+        assert dnp_freq_scan(*TestTheConditionNumberGuard()._arguments('well')).shape == (NFRQ, 2)
+
+
+class TestTheNumericCheckComesBeforeTheSizeCheck:
+    """The .m tests isnumeric in its first condition and the sizes in its second, so the first message wins."""
+
+    def test_a_sparse_boolean_k_of_the_wrong_size_is_refused_as_not_a_matrix(self):
+        arguments = list(TestTheConditionNumberGuard()._arguments('well'))
+        arguments[4] = sps.csr_matrix(np.eye(2, dtype=bool))
+        message = '^' + re.escape('H, R and K arguments must be matrices.') + '$'
+        with pytest.raises(ValueError, match=message):
+            dnp_freq_scan(*arguments)
+
+    @pytest.mark.parametrize('integer_type', [np.int8, np.int32, np.uint16])
+    def test_an_integer_h_of_the_wrong_size_passes_the_numeric_check(self, integer_type):
+        arguments = list(TestTheConditionNumberGuard()._arguments('well'))
+        arguments[2] = np.eye(2, dtype=integer_type)
+        message = '^' + re.escape('H, R and K matrices must have the same dimension.') + '$'
+        with pytest.raises(ValueError, match=message):
+            dnp_freq_scan(*arguments)
+
+
 # --------------------------------------------------------------------------
 # The column ordering of the backslash solves
 # --------------------------------------------------------------------------
@@ -584,3 +650,412 @@ class TestTheLvnBacksSolveAgainstIndependentReferences:
             requested_fill = requested.L.nnz + requested.U.nnz
             default_fill = default.L.nnz + default.U.nnz
             assert requested_fill <= 0.7 * default_fill
+
+
+# --------------------------------------------------------------------------
+# The Fokker-Planck path: explicit matrices and the implicit Fourier route
+# --------------------------------------------------------------------------
+
+# Spin space dimension of the Fokker-Planck fixtures, a square so that zeeman-liouv can find its unit state
+FP_DIM = 16
+
+
+def _hand_derivative(npoints):
+    """The first-derivative Fourier differentiation matrix on equispaced phases, by a dense transform."""
+    wave = np.fft.fftfreq(npoints, 1 / npoints)
+    if npoints % 2 == 0:
+        wave[npoints // 2] = 0
+    return np.real(np.fft.ifft(1j * wave[:, np.newaxis] * np.fft.fft(np.eye(npoints), axis=0), axis=0))
+
+
+def _fp_arguments(formalism='sphten-liouv', enable=(), method='fp-backs', nphases=4, sparse=True, seed=3):
+    """A Fokker-Planck problem whose carrier frequency is of the size of the Hamiltonian, so phase turning matters."""
+
+    rng = np.random.default_rng(seed)
+
+    # Hermitian Hamiltonian, negative definite relaxation, a little exchange, and a Hermitian microwave operator
+    h_dense = rng.standard_normal((FP_DIM, FP_DIM)) + 1j * rng.standard_normal((FP_DIM, FP_DIM))
+    h_dense = h_dense + h_dense.conj().T + 5.0 * np.diag(np.arange(FP_DIM) % 5)
+    r_dense = -np.diag(1.0 + rng.random(FP_DIM)).astype(complex)
+    k_dense = -0.1 * np.diag(rng.random(FP_DIM)).astype(complex)
+    mw_dense = rng.standard_normal((FP_DIM, FP_DIM))
+    mw_dense = (mw_dense + mw_dense.T).astype(complex)
+    form = sps.csc_matrix if sparse else np.asarray
+
+    # A magnet weak enough to put the microwave carrier at about nine radians per second
+    spin_system = {
+        'bas': {'formalism': formalism},
+        'inter': {'assumptions': 'labframe', 'magnet': 5e-11},
+        'rlx': {'theories': []},
+        'tols': {'freeg': 2.0023193043622, 'rlx_integration': 1e-4},
+        'sys': {'enable': list(enable)},
+    }
+    parameters = {
+        'method': method,
+        'mw_pwr': 0.7,
+        'mw_frq': np.array([-2.0, 0.5, 3.0]),
+        'g_ref': 2.0031,
+        'rho0': rng.standard_normal(FP_DIM) + 1j * rng.standard_normal(FP_DIM),
+        'coil': rng.standard_normal((FP_DIM, 2)) + 1j * rng.standard_normal((FP_DIM, 2)),
+        'mw_oper': form(mw_dense),
+        'nphases': nphases,
+    }
+    return spin_system, parameters, form(h_dense), form(r_dense), form(k_dense)
+
+
+def _dense(matrix):
+    """Whatever came in, as a dense complex array."""
+    return np.asarray(matrix.toarray() if sps.issparse(matrix) else matrix, dtype=complex)
+
+
+def _reference_fp_scan(spin_system, parameters, H, R, K):
+    """The Fokker-Planck steady state by a dense solve of the generator written out with np.kron."""
+
+    H, R, K, mw_oper = _dense(H), _dense(R), _dense(K), _dense(parameters['mw_oper'])
+    spn_dim = H.shape[0]
+    nphases = int(parameters['nphases'])
+
+    # Damp the trace direction
+    damping = np.mean(np.abs(np.diag(R)))
+    if spin_system['bas']['formalism'] == 'sphten-liouv':
+        R[0, 0] = -damping
+    else:
+        dim = int(np.sqrt(spn_dim))
+        unit = np.eye(dim).flatten(order='F')
+        R = R - (damping / dim) * np.outer(unit, unit)
+
+    # Carrier frequencies
+    carrier = -spin('E')[1] * (parameters['g_ref'] / spin_system['tols']['freeg']) * spin_system['inter']['magnet']
+    frequencies = carrier + np.asarray(parameters['mw_frq'], dtype=float)
+
+    # Phase grid operators
+    phases = 2 * np.pi * np.arange(nphases) / nphases
+    turning = np.kron(_hand_derivative(nphases), np.eye(spn_dim))
+    static = np.kron(np.eye(nphases), H + 1j * R + 1j * K) + parameters['mw_pwr'] * np.kron(
+        np.diag(np.cos(phases)), mw_oper
+    )
+    rhs = np.kron(np.ones(nphases), R @ np.asarray(parameters['rho0']).ravel())
+
+    # One dense solve per frequency, folded over the phases
+    coil = np.asarray(parameters['coil'])
+    answer = np.zeros((frequencies.size, coil.shape[1]), dtype=complex)
+    for n, frequency in enumerate(frequencies):
+        steady = np.linalg.solve(-1j * (static + 1j * frequency * turning), rhs)
+        answer[n, :] = coil.conj().T @ np.mean(steady.reshape((spn_dim, nphases), order='F'), axis=1)
+    return answer
+
+
+def _tapped(log, entry_of, real):
+    """A stand-in that notes each call in a list and then does the real work."""
+
+    def stand_in(*args, **kwargs):
+        log.append(entry_of(*args, **kwargs))
+        return real(*args, **kwargs)
+
+    return stand_in
+
+
+def _worst_gap(got, expected):
+    """max|a-b| over max|b|."""
+    return np.max(np.abs(got - expected)) / np.max(np.abs(expected))
+
+
+@pytest.fixture
+def in_this_process(monkeypatch):
+    """Run the frequency loop here, and keep the broadcast tuple of each call for inspection."""
+    broadcasts = []
+
+    def plain_loop(body, items, broadcast, **options):
+        broadcasts.append(broadcast)
+        return [body(n, *broadcast) for n in items]
+
+    monkeypatch.setattr(module, 'parfor', plain_loop)
+    return broadcasts
+
+
+class TestTheFokkerPlanckRoutesAgainstADenseSolve:
+    """Every route gives the steady state of one generator."""
+
+    def test_the_reference_feels_the_phase_turning(self):
+        """Otherwise a route that dropped the derivative term would pass."""
+        arguments = _fp_arguments(nphases=5)
+        turning = _reference_fp_scan(*arguments)
+        arguments[0]['inter']['magnet'] = 5e-9
+        assert _worst_gap(_reference_fp_scan(*arguments), turning) > 1e-3
+
+    def test_the_reference_feels_the_microwave_field_and_the_phase_grid(self):
+        arguments = _fp_arguments(nphases=5)
+        driven = _reference_fp_scan(*arguments)
+        arguments[1]['mw_pwr'] = 0.0
+        assert _worst_gap(_reference_fp_scan(*arguments), driven) > 1e-3
+        assert _worst_gap(_reference_fp_scan(*_fp_arguments(nphases=1)), driven) > 1e-3
+
+    @pytest.mark.parametrize('formalism', ['sphten-liouv', 'zeeman-liouv'])
+    @pytest.mark.parametrize('nphases', [1, 2, 4, 5, 8])
+    def test_the_direct_solve(self, formalism, nphases):
+        arguments = _fp_arguments(formalism, method='fp-backs', nphases=nphases)
+        assert _worst_gap(dnp_freq_scan(*arguments), _reference_fp_scan(*arguments)) < 1e-10
+
+    @pytest.mark.parametrize('formalism', ['sphten-liouv', 'zeeman-liouv'])
+    @pytest.mark.parametrize('nphases', [1, 2, 4, 5, 8])
+    def test_the_explicit_iterative_solve(self, formalism, nphases):
+        arguments = _fp_arguments(formalism, method='fp-gmres', nphases=nphases)
+        assert _worst_gap(dnp_freq_scan(*arguments), _reference_fp_scan(*arguments)) < 1e-8
+
+    @pytest.mark.parametrize('formalism', ['sphten-liouv', 'zeeman-liouv'])
+    @pytest.mark.parametrize('nphases', [1, 2, 4, 5, 8])
+    def test_the_implicit_iterative_solve(self, formalism, nphases):
+        """Complete multi-coil scans, on odd and even phase grids, in both Liouville bases."""
+        arguments = _fp_arguments(formalism, enable=['polyadic'], method='fp-gmres', nphases=nphases)
+        got = dnp_freq_scan(*arguments)
+        assert got.shape == (3, 2)
+        assert got.dtype == np.complex128
+        assert _worst_gap(got, _reference_fp_scan(*arguments)) < 1e-8
+
+    @pytest.mark.parametrize('formalism', ['sphten-liouv', 'zeeman-liouv'])
+    @pytest.mark.parametrize('enable', [[], ['polyadic']])
+    @pytest.mark.parametrize('method', ['fp-backs', 'fp-gmres'])
+    def test_dense_operands(self, in_this_process, formalism, enable, method):
+        """Dense H, R, K and microwave operator: the Fourier blocks are then factorised densely."""
+        arguments = _fp_arguments(formalism, enable=enable, method=method, nphases=4, sparse=False)
+        assert _worst_gap(dnp_freq_scan(*arguments), _reference_fp_scan(*arguments)) < 1e-8
+        assert type(in_this_process[0][11]) is np.ndarray
+
+    @pytest.mark.parametrize('enable', [[], ['polyadic']])
+    @pytest.mark.parametrize('method', ['fp-backs', 'fp-gmres'])
+    @pytest.mark.parametrize('nphases', [1, 4, 5])
+    def test_no_drive_and_no_hamiltonian_keep_the_equilibrium_state(self, enable, method, nphases):
+        """With only relaxation and phase turning, the steady state is the supplied state at every phase."""
+        spin_system, parameters, H, R, K = _fp_arguments(enable=enable, method=method, nphases=nphases)
+        parameters['mw_pwr'] = 0.0
+        got = dnp_freq_scan(spin_system, parameters, 0 * H, R, 0 * K)
+        expected = np.tile(parameters['coil'].conj().T @ parameters['rho0'], (3, 1))
+        assert np.allclose(got, expected, rtol=1e-10, atol=1e-10)
+
+    @pytest.mark.parametrize('enable', [[], ['polyadic']])
+    def test_an_integer_valued_float_phase_count(self, enable):
+        as_int = dnp_freq_scan(*_fp_arguments(enable=enable, method='fp-gmres', nphases=4))
+        as_float = dnp_freq_scan(*_fp_arguments(enable=enable, method='fp-gmres', nphases=4.0))
+        assert np.array_equal(as_int, as_float)
+
+    @needs_a_pool
+    def test_the_implicit_route_is_the_same_on_the_pool(self, monkeypatch):
+        """The polyadic generator terms cross the broadcast, and each worker gives the bits of this process."""
+        arguments = _fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=5)
+        pooled = dnp_freq_scan(*arguments)
+        monkeypatch.setattr(
+            module, 'parfor', lambda body, items, broadcast, **options: [body(n, *broadcast) for n in items]
+        )
+        assert np.array_equal(dnp_freq_scan(*arguments), pooled)
+
+
+class TestWhatSwitchesTheImplicitRouteOn:
+    """The polyadic option AND the fp-gmres method; neither alone, and never the rotating frame solvers."""
+
+    @pytest.mark.parametrize(
+        ('enable', 'method', 'implicit'),
+        [
+            ([], 'fp-backs', False),
+            ([], 'fp-gmres', False),
+            (['polyadic'], 'fp-backs', False),
+            (['polyadic'], 'fp-gmres', True),
+            (['gpu', 'polyadic'], 'fp-gmres', True),
+        ],
+    )
+    def test_the_gate(self, in_this_process, monkeypatch, enable, method, implicit):
+        """What the loop is handed, what the derivative is asked for, and whether the Fourier blocks are used."""
+        asked: list = []
+        applied: list = []
+        real_fourdif, real_inverse = module.fourdif, module._phase_inverse
+        monkeypatch.setattr(
+            module, 'fourdif', _tapped(asked, lambda system, *rest: list(system['sys']['enable']), real_fourdif)
+        )
+        monkeypatch.setattr(module, '_phase_inverse', _tapped(applied, lambda *args, **kwargs: 1, real_inverse))
+        arguments = _fp_arguments(enable=enable, method=method, nphases=4)
+        dnp_freq_scan(*arguments)
+        broadcast = in_this_process[0]
+        assert broadcast[10] is implicit
+        assert [isinstance(broadcast[position], Polyadic) for position in (2, 3, 4, 5, 6)] == [implicit] * 5
+        assert ('polyadic' in asked[0]) is implicit
+        assert (len(applied) > 0) is implicit
+        if not implicit:
+            assert all(sps.issparse(broadcast[position]) for position in (2, 3, 4, 5, 6))
+
+    def test_the_other_options_reach_the_derivative_unchanged(self, in_this_process, monkeypatch):
+        """Only the polyadic option is taken out for the explicit route."""
+        asked: list = []
+        real_fourdif = module.fourdif
+        monkeypatch.setattr(
+            module, 'fourdif', _tapped(asked, lambda system, *rest: list(system['sys']['enable']), real_fourdif)
+        )
+        dnp_freq_scan(*_fp_arguments(enable=['caching', 'polyadic', 'greedy'], method='fp-backs'))
+        assert asked == [['caching', 'greedy']]
+
+    @pytest.mark.parametrize('method', ['fp-backs', 'fp-gmres'])
+    def test_the_callers_option_list_is_left_alone(self, method):
+        arguments = _fp_arguments(enable=['polyadic'], method=method)
+        option_list = arguments[0]['sys']['enable']
+        system_block = arguments[0]['sys']
+        dnp_freq_scan(*arguments)
+        assert arguments[0]['sys'] is system_block
+        assert arguments[0]['sys']['enable'] is option_list
+        assert option_list == ['polyadic']
+
+    def test_the_direct_solve_is_bit_identical_under_the_option(self):
+        """Direct Fokker-Planck solves remain explicit even when polyadics are enabled."""
+        plain = dnp_freq_scan(*_fp_arguments(enable=[], method='fp-backs', nphases=5))
+        optioned = dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-backs', nphases=5))
+        assert np.array_equal(plain, optioned)
+
+    @pytest.mark.parametrize('method', ['lvn-backs', 'lvn-gmres'])
+    def test_the_rotating_frame_solvers_are_bit_identical_under_the_option(self, method):
+        answers = []
+        for enable in ([], ['polyadic']):
+            spin_system, parameters, H, R, K = _fp_arguments(enable=enable, method=method)
+            spin_system['inter']['assumptions'] = 'esr'
+            parameters['ez_oper'] = sps.csc_matrix(np.diag(np.arange(FP_DIM) % 3 - 1.0))
+            answers.append(dnp_freq_scan(spin_system, parameters, H, R, K))
+        assert np.array_equal(answers[0], answers[1])
+
+    def test_the_fokker_planck_path_reads_the_option_list(self):
+        """A spin system without one is an error on this path, and of no interest to the rotating frame one."""
+        spin_system, parameters, H, R, K = _fp_arguments(method='fp-backs')
+        del spin_system['sys']
+        with pytest.raises(KeyError):
+            dnp_freq_scan(spin_system, parameters, H, R, K)
+
+
+class TestTheImplicitSolve:
+    """The pieces of the implicit route: the Fourier-block preconditioner, the GMRES call, and its failure."""
+
+    @pytest.mark.parametrize('nphases', [1, 2, 3, 4, 5, 8])
+    def test_the_fourier_blocks_invert_the_undriven_generator(self, in_this_process, nphases):
+        """Without the microwave term the generator is block diagonal in the phase Fourier basis.
+
+        On an even grid that holds only because the wave number of the Nyquist
+        mode is zeroed, as the implicit derivative zeroes it.
+        """
+        spin_system, parameters, H, R, K = _fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=nphases)
+        parameters['mw_pwr'] = 0.0
+        dnp_freq_scan(spin_system, parameters, H, R, K)
+        mw_frq, _, H_rep, R_rep, K_rep, MW, PT, b, spn_dim, spc_dim, use_poly, static_gen, wave_nums = in_this_process[
+            0
+        ]
+        assert (spn_dim, spc_dim) == (FP_DIM, nphases)
+        rng = np.random.default_rng(nphases)
+        probe = rng.standard_normal(b.size) + 1j * rng.standard_normal(b.size)
+        for n in range(mw_frq.size):
+            generator = H_rep + 1j * R_rep + 1j * K_rep + MW + 1j * mw_frq[n] * PT
+            inverses = [
+                module._block_inverse(static_gen, mw_frq[n] * wave_nums[phase], spn_dim) for phase in range(spc_dim)
+            ]
+            recovered = module._phase_inverse(module._generator_action(generator, probe), inverses, spn_dim, spc_dim)
+            assert np.allclose(recovered, probe, rtol=0, atol=1e-11 * np.max(np.abs(probe)))
+
+    def test_the_implicit_body_writes_into_nothing_it_is_handed(self, in_this_process):
+        """A second pass over the same broadcast gives the same bits, and the entries it reads are unchanged."""
+        first = dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=5))
+        broadcast = in_this_process[0]
+        frozen = (broadcast[0].copy(), broadcast[7].copy(), _dense(broadcast[11]).copy(), broadcast[12].copy())
+        probe = np.cos(np.arange(broadcast[7].size)) + 0j
+        actions = [broadcast[position] @ probe for position in (2, 3, 4, 5, 6)]
+        again = np.array([_dnp_freq_scan_fp_algorithm(n, *broadcast) for n in range(3)])
+        assert np.array_equal(again, first)
+        assert np.array_equal(broadcast[0], frozen[0])
+        assert np.array_equal(broadcast[7], frozen[1])
+        assert np.array_equal(_dense(broadcast[11]), frozen[2])
+        assert np.array_equal(broadcast[12], frozen[3])
+        for position, action in zip((2, 3, 4, 5, 6), actions):
+            assert np.array_equal(broadcast[position] @ probe, action)
+
+    def test_the_wave_numbers_are_those_of_the_phase_derivative(self, in_this_process):
+        dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=6))
+        assert np.array_equal(in_this_process[0][12], 1j * np.array([0, 1, 2, 0, -2, -1]))
+        in_this_process.clear()
+        dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=5))
+        assert np.allclose(in_this_process[0][12], 1j * np.array([0, 1, 2, -2, -1]), rtol=0, atol=1e-15)
+
+    def test_the_static_generator_is_spin_sized_and_damped(self, in_this_process):
+        """H + iR + iK of the spin space, with the damped relaxation superoperator."""
+        spin_system, parameters, H, R, K = _fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=4)
+        dnp_freq_scan(spin_system, parameters, H, R, K)
+        damped = _dense(R)
+        damped[0, 0] = -np.mean(np.abs(np.diag(_dense(R))))
+        assert np.allclose(_dense(in_this_process[0][11]), _dense(H) + 1j * damped + 1j * _dense(K), rtol=1e-14, atol=0)
+
+    @pytest.mark.parametrize(('nphases', 'restart'), [(1, 10), (4, 10)])
+    def test_the_gmres_call(self, in_this_process, monkeypatch, nphases, restart):
+        """Actions for the generator and the preconditioner, restart ten, tolerance 1e-10, one cycle per unknown."""
+        calls = []
+        real_gmres = spla.gmres
+
+        def recording_gmres(A, b, **options):
+            calls.append((A, b, options))
+            return real_gmres(A, b, **options)
+
+        monkeypatch.setattr(module.spla, 'gmres', recording_gmres)
+        dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=nphases))
+        assert len(calls) == 3
+        for A, b, options in calls:
+            assert isinstance(A, spla.LinearOperator) and isinstance(options['M'], spla.LinearOperator)
+            assert A.shape == (FP_DIM * nphases, FP_DIM * nphases)
+            assert options['restart'] == restart
+            assert options['rtol'] == 1e-10
+            assert options['maxiter'] == FP_DIM * nphases
+
+    def test_the_restart_is_capped_by_the_number_of_unknowns(self, monkeypatch):
+        """Four unknowns restart after four vectors, not ten."""
+        calls: list = []
+        real_gmres = spla.gmres
+        monkeypatch.setattr(module.spla, 'gmres', _tapped(calls, lambda A, b, **options: options, real_gmres))
+        rng = np.random.default_rng(2)
+        broadcast = (
+            np.array([0.7]),
+            {'method': 'fp-gmres', 'coil': rng.standard_normal((4, 1))},
+            sps.csc_matrix(np.diag([1.0, 2.0, 3.0, 4.0])),
+            sps.csc_matrix(-1j * np.eye(4)),
+            sps.csc_matrix((4, 4)),
+            sps.csc_matrix((4, 4)),
+            sps.csc_matrix((4, 4)),
+            rng.standard_normal(4) + 0j,
+            4,
+            1,
+            True,
+            sps.csc_matrix(np.diag([1.0, 2.0, 3.0, 4.0]) + np.eye(4)),
+            np.array([0j]),
+        )
+        row = _dnp_freq_scan_fp_algorithm(0, *broadcast)
+        assert calls[0]['restart'] == 4
+        assert np.all(np.isfinite(row))
+
+    def test_a_failed_implicit_solve_is_an_error(self, in_this_process, monkeypatch):
+        """A nonzero convergence flag stops the scan, with the flag and the preconditioned residual in the message."""
+        monkeypatch.setattr(module.spla, 'gmres', lambda A, b, **options: (np.zeros_like(b), 7))
+        with pytest.raises(ValueError) as caught:
+            dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=4))
+        assert str(caught.value) == 'implicit DNP GMRES failed: flag=7, relative residual=1.'
+
+    def test_the_residual_reported_is_the_preconditioned_one(self, in_this_process, monkeypatch):
+        """The residual of the returned vector through the Fourier blocks, over the right hand side through them."""
+        real_gmres = spla.gmres
+        expected = []
+
+        def spoiled_gmres(A, b, **options):
+            solution, _ = real_gmres(A, b, **options)
+            solution = solution + 0.25 * np.max(np.abs(solution)) * np.cos(np.arange(b.size))
+            precond = options['M'].matvec
+            expected.append(np.linalg.norm(precond(b - A.matvec(solution))) / np.linalg.norm(precond(b)))
+            expected.append(np.linalg.norm(b - A.matvec(solution)) / np.linalg.norm(b))
+            return solution, -1
+
+        monkeypatch.setattr(module.spla, 'gmres', spoiled_gmres)
+        with pytest.raises(ValueError) as caught:
+            dnp_freq_scan(*_fp_arguments(enable=['polyadic'], method='fp-gmres', nphases=4))
+        assert f'{expected[0]:g}' != f'{expected[1]:g}'
+        assert str(caught.value) == f'implicit DNP GMRES failed: flag=-1, relative residual={expected[0]:g}.'
+
+    def test_the_explicit_iterative_solve_does_not_look_at_its_flag(self, in_this_process, monkeypatch):
+        """Its .m call takes the solution alone."""
+        monkeypatch.setattr(module.spla, 'gmres', lambda A, b, **options: (np.ones_like(b, dtype=complex), 7))
+        got = dnp_freq_scan(*_fp_arguments(enable=[], method='fp-gmres', nphases=4))
+        assert got.shape == (3, 2)
