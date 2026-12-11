@@ -1,7 +1,23 @@
-# Publish the Spintropy distribution family to PyPI.
+# Publish the Spintropy distribution family: to TestPyPI first, and to PyPI
+# only when every step before it has passed.
 #
-#   git tag v2.13.1 && git push origin v2.13.1  -> PyPI
-#   Actions -> release -> Run workflow          -> TestPyPI, as a rehearsal
+#   git tag v2.13.1 && git push origin v2.13.1  -> TestPyPI, then PyPI
+#   Actions -> release -> Run workflow          -> TestPyPI alone, as a rehearsal
+#
+# The jobs run in this order, and each needs the one before it:
+#
+#   build     checks the family, builds the seven distributions once, installs
+#             the built wheels into a fresh environment and imports the package
+#   testpypi  uploads that build to TestPyPI, one distribution at a time
+#   pypi      on a pushed tag alone: uploads the same files to PyPI
+#
+# A failure anywhere stops the run there, so nothing reaches PyPI unless the
+# build is clean and TestPyPI has accepted all seven distributions.
+#
+# TestPyPI, like PyPI, never accepts the same filename twice. Files it already
+# holds byte for byte are skipped, which is what makes a re-run work. If it
+# holds this version from a different build, it refuses this one and the run
+# stops before PyPI: release under the next version number.
 #
 # One tag publishes seven distributions: spintropy-lite (the code), the four
 # spintropy-demodata-* data wheels, and the spintropy-demodata and spintropy
@@ -10,8 +26,8 @@
 #
 # Uploads use trusted publishing: GitHub vouches for this workflow run and the
 # index issues a short-lived token, so no API token is stored anywhere. Each of
-# the seven projects needs a trusted publisher registered -- on PyPI for the tag
-# route, on TestPyPI for the rehearsal -- naming this repository, this file
+# the seven projects needs a trusted publisher registered -- on TestPyPI for
+# every run, and on PyPI for the tag route -- naming this repository, this file
 # (release.yml), and an environment of that project's own: `pypi-<project>` or
 # `testpypi-<project>`. The index accepts one pending publisher per repository,
 # workflow and environment, so seven projects that do not exist yet cannot share
@@ -41,12 +57,19 @@ jobs:
         with:
           enable-cache: false
 
-      - name: The tag names the family version
-        if: github.event_name == 'push'
+      - name: Read the family version
+        id: family
         run: |
           version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "tag $GITHUB_REF_NAME does not name the family version v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: The tag names the family version
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.family.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "tag $GITHUB_REF_NAME does not name the family version v$VERSION"
             exit 1
           fi
 
@@ -58,19 +81,60 @@ jobs:
       - name: Build the seven distributions
         run: python scripts/build_dists.py
 
+      # The seven wheels as built, by path, so that what is imported is this
+      # build and not a release an index already holds. Their other requirements
+      # come from PyPI. It runs outside the checkout, where no source tree can
+      # stand in for the installed package.
+      - name: Install the built wheels into a fresh environment and import the package
+        env:
+          VERSION: ${{ steps.family.outputs.version }}
+        run: |
+          fresh="$RUNNER_TEMP/fresh"
+          uv venv --python "$(command -v python)" "$fresh"
+          uv pip install --python "$fresh/bin/python" dist/*.whl
+          uv pip check --python "$fresh/bin/python"
+          cd "$RUNNER_TEMP"
+          "$fresh/bin/python" - <<'EOF'
+          import importlib.metadata
+          import os
+
+          family = [
+              'spintropy-lite',
+              'spintropy-demodata-systems',
+              'spintropy-demodata-gaussian',
+              'spintropy-demodata-spectra',
+              'spintropy-demodata-trajectories',
+              'spintropy-demodata',
+              'spintropy',
+          ]
+          expected = os.environ['VERSION']
+          for name in family:
+              installed = importlib.metadata.version(name)
+              assert installed == expected, f'{name} is {installed}, not {expected}'
+
+          import spintropy
+          from spintropy import spin
+
+          assert 'site-packages' in spintropy.__file__, spintropy.__file__
+          multiplicity = spin('1H')[0]
+          assert multiplicity == 2, multiplicity
+          print(f'the seven distributions are installed at {expected}, and spintropy imports from {spintropy.__file__}')
+          EOF
+
       - uses: actions/upload-artifact@v7
         with:
           name: dists
           path: dist/
           if-no-files-found: error
 
-  # One job per distribution, one at a time and in the order listed, which is
-  # dependency order: nobody installing mid-upload finds a metapackage whose
-  # pinned parts are not there yet.
-  publish:
+  # TestPyPI first, on every run. One job per distribution, one at a time and
+  # in the order listed, which is dependency order. A failed upload cancels the
+  # ones after it, and the `pypi` job below needs every one of the seven.
+  testpypi:
     needs: build
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: true
       max-parallel: 1
       matrix:
         include:
@@ -88,14 +152,15 @@ jobs:
             files: 'dist/spintropy_demodata-*'
           - project: spintropy
             files: 'dist/spintropy-*'
-    environment: ${{ github.event_name == 'push' && 'pypi' || 'testpypi' }}-${{ matrix.project }}
+    environment: testpypi-${{ matrix.project }}
     permissions:
       id-token: write
     env:
-      UV_PUBLISH_URL: ${{ github.event_name == 'push' && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
-      # Files already on the index are skipped, so a run that failed halfway
-      # can simply be re-run.
-      UV_PUBLISH_CHECK_URL: ${{ github.event_name == 'push' && 'https://pypi.org/simple/' || 'https://test.pypi.org/simple/' }}
+      UV_PUBLISH_URL: https://test.pypi.org/legacy/
+      # A file TestPyPI already holds byte for byte is skipped, so a run that
+      # failed halfway can be re-run, and a tag can follow a rehearsal of the
+      # same build.
+      UV_PUBLISH_CHECK_URL: https://test.pypi.org/simple/
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -105,5 +170,53 @@ jobs:
         with:
           enable-cache: false
 
-      - name: Publish ${{ matrix.project }}
+      - name: Publish ${{ matrix.project }} to TestPyPI
+        run: uv publish --trusted-publishing always '${{ matrix.files }}'
+
+  # PyPI, on a pushed tag alone, and only after the build and all seven TestPyPI
+  # uploads have succeeded. It uploads the files the `build` job made, the same
+  # ones TestPyPI took. One job per distribution, one at a time and in the order
+  # listed, which is dependency order: nobody installing mid-upload finds a
+  # metapackage whose pinned parts are not there yet.
+  pypi:
+    needs: [build, testpypi]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        include:
+          - project: spintropy-lite
+            files: 'dist/spintropy_lite-*'
+          - project: spintropy-demodata-systems
+            files: 'dist/spintropy_demodata_systems-*'
+          - project: spintropy-demodata-gaussian
+            files: 'dist/spintropy_demodata_gaussian-*'
+          - project: spintropy-demodata-spectra
+            files: 'dist/spintropy_demodata_spectra-*'
+          - project: spintropy-demodata-trajectories
+            files: 'dist/spintropy_demodata_trajectories-*'
+          - project: spintropy-demodata
+            files: 'dist/spintropy_demodata-*'
+          - project: spintropy
+            files: 'dist/spintropy-*'
+    environment: pypi-${{ matrix.project }}
+    permissions:
+      id-token: write
+    env:
+      UV_PUBLISH_URL: https://upload.pypi.org/legacy/
+      # Files already on the index are skipped, so a run that failed halfway
+      # can simply be re-run.
+      UV_PUBLISH_CHECK_URL: https://pypi.org/simple/
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dists
+          path: dist/
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: false
+
+      - name: Publish ${{ matrix.project }} to PyPI
         run: uv publish --trusted-publishing always '${{ matrix.files }}'

@@ -81,10 +81,11 @@ rather than a hopeful one.
 Nothing is uploaded from a workstation. The `release` workflow
 (`.github/workflows/release.yml`) does it:
 
-- **pushing a tag `v<version>`** builds all seven distributions and publishes
-  them to PyPI
-- **running it by hand** (Actions → release → Run workflow) publishes the same
-  build to TestPyPI, as a rehearsal
+- **pushing a tag `v<version>`** builds all seven distributions, publishes
+  them to TestPyPI, and then, only if every step so far has passed, publishes
+  the same files to PyPI
+- **running it by hand** (Actions → release → Run workflow) does the same and
+  stops after TestPyPI, as a rehearsal
 
 Both use **trusted publishing**: GitHub vouches for the workflow run and the
 index issues a short-lived token, so no API token exists anywhere to leak.
@@ -94,12 +95,26 @@ Before it builds, the workflow checks that the tag names the family version
 which adds one check to the routine run: no release placeholder (`OWNER-TBD`)
 is left in any `pyproject.toml` value, or in the README a `pyproject.toml`
 names. `build_dists.py` then refuses any wheel over PyPI's 100 MiB per-file
-limit.
+limit. Last, the build job installs the seven wheels it has just built into a
+fresh environment, with their other requirements from PyPI, and imports the
+package from there. Nothing is uploaded to either index unless all of that
+passes.
 
-It uploads in dependency order: `spintropy-lite`, the four data wheels,
-`spintropy-demodata`, then `spintropy`. Nobody installing mid-upload meets a
-metapackage whose pinned parts are not there yet. Files the index already has
-are skipped, so a run that failed halfway can simply be re-run.
+**TestPyPI comes first, and PyPI needs it.** The seven uploads to TestPyPI are
+one job each, and the PyPI uploads start only when all seven have succeeded,
+so a build that TestPyPI refuses never reaches PyPI.
+
+TestPyPI, like PyPI, never accepts the same filename twice. A file it already
+holds byte for byte is skipped, so a tag can follow a rehearsal of the same
+build. If TestPyPI holds this version from a different build, it refuses the
+new one and the run stops before PyPI: the release then takes the next version
+number.
+
+Each index gets its uploads in dependency order: `spintropy-lite`, the four
+data wheels, `spintropy-demodata`, then `spintropy`. Nobody installing
+mid-upload meets a metapackage whose pinned parts are not there yet. Files the
+index already has are skipped, so a run that failed halfway can simply be
+re-run.
 
 ### Once, before the first release
 
@@ -124,23 +139,24 @@ are skipped, so a run that failed halfway can simply be re-run.
    upload claims a name.
 
 2. GitHub creates each environment the first time the workflow names it. To put
-   a manual approval between a pushed tag and the uploads, create
-   `pypi-spintropy-lite`, the first to run, in the repository's settings
-   beforehand and make yourself its required reviewer.
+   a manual approval between the TestPyPI uploads and the PyPI ones, create
+   `pypi-spintropy-lite`, the first PyPI upload to run, in the repository's
+   settings beforehand and make yourself its required reviewer.
 
 ### Each release
 
 1. Set the same `version` in all seven `pyproject.toml` files, including the
    `==` pins in the two metapackages. `check_packaging.py` fails while any of
    them disagrees.
-2. Rehearse: run the workflow by hand, then install from TestPyPI:
+2. Tag and push: `git tag v2.13.1 && git push origin v2.13.1`. The run goes to
+   TestPyPI first and to PyPI only after it, so a separate rehearsal is no
+   longer a step. To see a build on TestPyPI without releasing it, run the
+   workflow by hand, from the commit the tag will name, and install from there:
 
    ```bash
    pip install --index-url https://test.pypi.org/simple/ \
        --extra-index-url https://pypi.org/simple/ spintropy
    ```
-
-3. Tag and push: `git tag v2.13.1 && git push origin v2.13.1`.
 
 **A version cannot be taken back.** PyPI never accepts the same filename
 twice, even after a file or the whole project is deleted. A broken `2.13.1` is
